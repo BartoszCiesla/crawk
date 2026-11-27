@@ -7,7 +7,7 @@ use thiserror::Error;
 #[non_exhaustive]
 pub enum AnalysisError {
     /// The specified module was not found in the crate.
-    #[error("Module not found: {module_path}")]
+    #[error("Module '{module_path}' not found")]
     ModuleNotFound {
         /// The module path that was not found.
         module_path: String,
@@ -106,3 +106,23 @@ fn did_you_mean(candidates: &[String]) -> String {
 
 /// Result type alias for analysis info operations.
 pub(crate) type Result<T> = std::result::Result<T, AnalysisError>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Analysis and discovery both report a missing module; whichever layer
+    /// notices it, the user reads one message.
+    #[test]
+    fn module_not_found_reads_the_same_from_analysis_and_discovery() {
+        let analysis = AnalysisError::ModuleNotFound {
+            module_path: "foo::bar".to_owned(),
+        };
+        let discovery = AnalysisError::from(CrateInfoError::ModuleNotFound {
+            module_path: "foo::bar".to_owned(),
+        });
+
+        assert_eq!(analysis.to_string(), "Module 'foo::bar' not found");
+        assert_eq!(analysis.to_string(), discovery.to_string());
+    }
+}

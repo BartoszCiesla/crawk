@@ -71,6 +71,7 @@ discover::module_tree::tests -> discover
 discover::module_tree::tests -> discover::module_tree
 discover::tests -> discover
 error -> discover
+error::tests -> error
 graph -> error
 graph -> graph::cycles
 graph -> graph::edges

@@ -126,6 +126,9 @@ discover::tests
  - crate::discover::TargetKind
 error
  - crate::discover::CrateInfoError
+error::tests
+ - crate::error::AnalysisError
+ - crate::error::Result
 graph
  - crate::error::AnalysisError
  - crate::error::Result

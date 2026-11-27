@@ -15,4 +15,4 @@ exit_code: 1
 ----- stdout -----
 
 ----- stderr -----
-Error: Module not found: nonexistent
+Error: Module 'nonexistent' not found

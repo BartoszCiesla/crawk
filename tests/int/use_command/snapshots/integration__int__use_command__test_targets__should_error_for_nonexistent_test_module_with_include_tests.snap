@@ -12,4 +12,4 @@ exit_code: 1
 ----- stdout -----
 
 ----- stderr -----
-Error: Module not found: nonexistent_test_mod
+Error: Module 'nonexistent_test_mod' not found
