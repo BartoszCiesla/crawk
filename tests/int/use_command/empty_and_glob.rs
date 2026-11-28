@@ -1,13 +1,41 @@
 use crate::common::{crawk, crawk_modules};
 use insta_cmd::assert_cmd_snapshot;
-use test_case::test_matrix;
+use test_case::{test_case, test_matrix};
 
 // ============================================================================
 // Empty module and glob edge cases
 // ============================================================================
 
+const NO_REFERENCES_NOTICE: &str = "No internal crate use statements found.";
+
+// A module with no references is an empty result: under -v the notice is logged,
+// and the output is what each format renders for it (plain nothing, grouped the
+// module header). A module with references gets no notice.
+#[test_case("empty_module", "plain", "", true; "empty module plain")]
+#[test_case("empty_module", "grouped", "empty_module\n", true; "empty module grouped")]
+#[test_case("file_module", "plain", "crate::nesting\n", false; "module with references")]
+fn should_log_notice_only_for_reference_free_module(
+    module: &str,
+    format: &str,
+    expected_stdout: &str,
+    notice: bool,
+) {
+    let output = crawk_modules()
+        .args(["-v", "use", module, "--format", format])
+        .output()
+        .unwrap();
+
+    assert!(output.status.success());
+    assert_eq!(String::from_utf8_lossy(&output.stdout), expected_stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(
+        stderr.contains(NO_REFERENCES_NOTICE),
+        notice,
+        "stderr:\n{stderr}"
+    );
+}
+
 // Test empty_module with various flags — it has no crate-internal deps.
-// Exercises "No internal crate use statements found" path.
 #[test_matrix(
     ["empty_module"],
     [&["-e"],

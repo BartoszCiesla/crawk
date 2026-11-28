@@ -348,15 +348,15 @@ fn handle_use_command(crate_root: &Path, args: &UseArgs) -> anyhow::Result<()> {
     // Log the source file of the analyzed module
     info!("Module file: {}", result.source_file().display());
 
+    // Rendered even when empty: grouped still lists the analysed modules.
     if result.is_empty() {
         info!("No internal crate use statements found.");
-    } else {
-        let output = match args.format {
-            UseOutputFormat::Plain => format::use_cmd::render_flat(&result, args.depth),
-            UseOutputFormat::Grouped => format::use_cmd::render_grouped(&result, args.depth),
-        };
-        print!("{output}");
     }
+    let output = match args.format {
+        UseOutputFormat::Plain => format::use_cmd::render_flat(&result, args.depth),
+        UseOutputFormat::Grouped => format::use_cmd::render_grouped(&result, args.depth),
+    };
+    print!("{output}");
 
     Ok(())
 }

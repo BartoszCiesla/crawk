@@ -136,16 +136,27 @@ impl AnalysisResult {
         &self.source_file
     }
 
-    /// Returns `true` if no dependencies were found.
+    /// Returns `true` if no internal reference was found in any analysed module.
+    ///
+    /// A module without references still has its (empty) entry in
+    /// [`dependencies`](Self::dependencies), so this is not `dependencies().is_empty()`.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.dependencies.is_empty()
+        self.dependencies.values().all(HashSet::is_empty)
     }
 
-    /// Returns the number of dependencies found.
+    /// Returns the number of distinct references found across all analysed modules.
+    ///
+    /// A reference found in several modules counts once, so this is the length of
+    /// [`into_sorted_vec`](Self::into_sorted_vec). The number of modules analysed is
+    /// `dependencies().len()`.
     #[must_use]
     pub fn len(&self) -> usize {
-        self.dependencies.len()
+        self.dependencies
+            .values()
+            .flatten()
+            .collect::<HashSet<_>>()
+            .len()
     }
 
     /// Consumes the result and returns the dependencies as a sorted vector.
@@ -181,16 +192,32 @@ mod tests {
 
     #[test]
     fn test_analysis_result_len_and_is_empty() {
-        let empty_result = AnalysisResult::new("empty".to_owned(), HashMap::new(), PathBuf::new());
-        assert_eq!(empty_result.len(), 0);
-        assert!(empty_result.is_empty());
+        let no_modules = AnalysisResult::new("empty".to_owned(), HashMap::new(), PathBuf::new());
+        assert_eq!(no_modules.len(), 0);
+        assert!(no_modules.is_empty());
 
+        // Every analysed module has an entry, even one without references.
         let mut deps = HashMap::new();
         deps.insert("mod_a".to_owned(), HashSet::new());
         deps.insert("mod_b".to_owned(), HashSet::new());
-        let non_empty_result = AnalysisResult::new("root".to_owned(), deps, PathBuf::new());
-        assert_eq!(non_empty_result.len(), 2);
-        assert!(!non_empty_result.is_empty());
+        let no_references = AnalysisResult::new("root".to_owned(), deps, PathBuf::new());
+        assert_eq!(no_references.len(), 0);
+        assert!(no_references.is_empty());
+    }
+
+    #[test]
+    fn test_analysis_result_len_counts_distinct_references() {
+        let shared = TypeReference::new(["crate", "shared", "Item"]);
+        let other = TypeReference::new(["crate", "other", "Thing"]);
+        let mut deps = HashMap::new();
+        deps.insert("mod_a".to_owned(), HashSet::from([shared.clone()]));
+        deps.insert("mod_b".to_owned(), HashSet::from([shared, other]));
+        deps.insert("mod_c".to_owned(), HashSet::new());
+        let result = AnalysisResult::new("root".to_owned(), deps, PathBuf::new());
+
+        assert!(!result.is_empty());
+        assert_eq!(result.len(), 2);
+        assert_eq!(result.len(), result.into_sorted_vec().len());
     }
 
     #[test]

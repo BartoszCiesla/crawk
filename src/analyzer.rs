@@ -78,7 +78,11 @@ pub(crate) fn expand_groups(reference: &TypeReference) -> Vec<TypeReference> {
 ///
 /// // Analyze the "utils" module
 /// let result = analyzer.analyze_module("utils", &AnalysisOptions::default())?;
-/// println!("Found {} dependencies", result.len());
+/// if result.is_empty() {
+///     println!("No internal references");
+/// } else {
+///     println!("Found {} references", result.len());
+/// }
 ///
 /// // Analyze a nested module with custom options
 /// let options = AnalysisOptions {
