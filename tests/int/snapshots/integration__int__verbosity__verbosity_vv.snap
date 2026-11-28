@@ -185,5 +185,5 @@ INFO Parsed 'file_module': 1 references from [MODULES]/src/file_module.rs
 DEBUG Found reference: crate::nesting
 DEBUG Processing module: file_module
 DEBUG Found crate reference: crate::nesting
-DEBUG Processing module: file_module complete, found 0 dependencies
+DEBUG Processing module: file_module complete, found 1 references
 INFO Module file: [MODULES]/src/file_module.rs

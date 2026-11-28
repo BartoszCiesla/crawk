@@ -1019,8 +1019,8 @@ impl Analyzer {
             }
 
             debug!(
-                "Processing module: {module} complete, found {} dependencies",
-                dependencies.len()
+                "Processing module: {module} complete, found {} references",
+                refs.len()
             );
             dependencies.insert(module.clone(), refs);
         }
