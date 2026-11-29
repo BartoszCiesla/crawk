@@ -24,4 +24,4 @@ cycle 2 (2 modules)
   nest::inner -> nest
 
 ----- stderr -----
-warning: --cycles highlight has no effect with plain format, showing cycles only
+WARN --cycles highlight has no effect with plain format, showing cycles only

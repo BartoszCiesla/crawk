@@ -16,7 +16,7 @@ use crawk::{
 };
 use logger::configure_tracing;
 use std::path::Path;
-use tracing::info;
+use tracing::{info, warn};
 
 fn main() -> anyhow::Result<()> {
     // Parse command-line arguments
@@ -217,8 +217,8 @@ fn render_cycles_output(
     }
     info!("Found {} dependency cycle(s).", cycles.len());
     if *cycles_mode == CyclesMode::Highlight && args.format != DepsOutputFormat::Dot {
-        eprintln!(
-            "warning: --cycles highlight has no effect with {} format, showing cycles only",
+        warn!(
+            "--cycles highlight has no effect with {} format, showing cycles only",
             args.format
         );
     }

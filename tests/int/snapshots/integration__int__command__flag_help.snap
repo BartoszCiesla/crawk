@@ -32,7 +32,7 @@ Options:
           Increase output verbosity (-v for info, -vv for debug)
 
   -l, --log-file <LOG_FILE>
-          Write logs to specified file (INFO level, or DEBUG with -vv)
+          Write logs to specified file (INFO level, or DEBUG with -vv); warnings also go to stderr
 
   -h, --help
           Print help (see a summary with '-h')

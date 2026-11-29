@@ -1,4 +1,4 @@
-use crate::common::crawk_modules;
+use crate::common::{crawk_cycles, crawk_modules};
 use insta::with_settings;
 use insta_cmd::assert_cmd_snapshot;
 use std::io::{Read, Result};
@@ -168,6 +168,75 @@ fn should_write_to_log_file() {
     assert!(
         log_content.contains("Analyzing module"),
         "Log file should contain analysis messages"
+    );
+}
+
+// A log file takes the log, not the warnings: those still reach the console
+// (and are written to the file as well), so `-l` never hides config rot.
+#[test_case(
+    &["check", "-c", "fixtures/cycles/rules_allow_cycle_stale.toml"],
+    "allow-cycle [delta, standalone] (untangled in #2) covers no detected cycle";
+    "stale allow-cycle entry"
+)]
+#[test_case(
+    &["deps", "--cycles", "highlight", "-f", "plain"],
+    "--cycles highlight has no effect with plain format, showing cycles only";
+    "cycles highlight without dot"
+)]
+fn should_print_warnings_on_stderr_with_log_file(args: &[&str], warning: &str) {
+    let log_file = LogFile::new(&format!(
+        "crawk_test_warn_log_{}.txt",
+        args.first().unwrap()
+    ));
+
+    let output = crawk_cycles()
+        .env_remove("RUST_LOG")
+        .arg("-l")
+        .arg(&log_file.path)
+        .args(args)
+        .output()
+        .expect("process should run");
+
+    assert!(output.status.success(), "a warning must not fail the run");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains(&format!("WARN {warning}")),
+        "warning must reach stderr under -l, got: {stderr:?}"
+    );
+    // The file keeps tracing's full format (`<time>  WARN <target>: <message>`).
+    let log_content = log_file.read_content().unwrap();
+    assert!(
+        log_content
+            .lines()
+            .any(|line| line.contains("WARN") && line.contains(warning)),
+        "warning must reach the log file too, got: {log_content:?}"
+    );
+}
+
+// The console copy under `-l` is warnings only: info lines stay in the file.
+#[test]
+fn should_keep_info_out_of_stderr_with_log_file() {
+    let log_file = LogFile::new("crawk_test_info_log.txt");
+
+    let output = crawk_modules()
+        .env_remove("RUST_LOG")
+        .arg("-l")
+        .arg(&log_file.path)
+        .arg("use")
+        .arg("file_module")
+        .output()
+        .expect("process should run");
+
+    assert!(output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.is_empty(),
+        "nothing below WARN may reach stderr under -l, got: {stderr:?}"
+    );
+    let log_content = log_file.read_content().unwrap();
+    assert!(
+        log_content.contains("Analyzing module"),
+        "info lines must still reach the log file, got: {log_content:?}"
     );
 }
 

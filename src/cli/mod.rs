@@ -42,7 +42,7 @@ pub(crate) struct CrawkOptions {
     #[arg(short = 'v', long = "verbose", action = ArgAction::Count)]
     verbose: u8,
 
-    /// Write logs to specified file (INFO level, or DEBUG with -vv)
+    /// Write logs to specified file (INFO level, or DEBUG with -vv); warnings also go to stderr
     #[arg(short = 'l', long = "log-file")]
     log_file: Option<PathBuf>,
 }

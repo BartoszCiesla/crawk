@@ -24,7 +24,7 @@ Commands:
 Options:
   -p, --path <PATH>          Specify path to the crate root directory (defaults to current directory)
   -v, --verbose...           Increase output verbosity (-v for info, -vv for debug)
-  -l, --log-file <LOG_FILE>  Write logs to specified file (INFO level, or DEBUG with -vv)
+  -l, --log-file <LOG_FILE>  Write logs to specified file (INFO level, or DEBUG with -vv); warnings also go to stderr
   -h, --help                 Print help (see more with '--help')
   -V, --version              Print version
 
