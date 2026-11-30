@@ -149,6 +149,7 @@ test@integration::int::check_command::init -> test@integration::int::check_comma
 test@integration::int::check_command::layers -> test@integration::common
 test@integration::int::check_command::overview -> test@integration::common
 test@integration::int::check_command::restrict -> test@integration::common
+test@integration::int::closed_streams -> test@integration::common
 test@integration::int::command -> test@integration::common
 test@integration::int::deps_command::basic -> test@integration::common
 test@integration::int::deps_command::bin_only -> test@integration::common

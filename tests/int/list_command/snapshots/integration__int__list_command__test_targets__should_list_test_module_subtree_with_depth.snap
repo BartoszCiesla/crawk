@@ -15,6 +15,7 @@ exit_code: 0
 test@integration::int
 test@integration::int::bin_names
 test@integration::int::check_command
+test@integration::int::closed_streams
 test@integration::int::command
 test@integration::int::deps_command
 test@integration::int::error_cases

@@ -5,6 +5,7 @@ mod cli;
 mod format;
 mod logger;
 
+use anyhow::Context as _;
 use clap::Parser;
 use cli::{
     CheckArgs, CheckOutputFormat, CrawkArgs, CrawkCommands, CyclesMode, DepsArgs, DepsOutputFormat,
@@ -15,8 +16,18 @@ use crawk::{
     DependencyGraphOptions, version,
 };
 use logger::configure_tracing;
+use std::io::{self, Write as _};
 use std::path::Path;
 use tracing::{info, warn};
+
+/// `eprintln!` that ignores a failed write. With stderr closed (`2>&1 | head`)
+/// there is nowhere left to report the failure, and `eprintln!` would panic
+/// instead — in `check`, turning exit code 2 into a crash.
+macro_rules! stderr_line {
+    ($($arg:tt)*) => {{
+        let _ = writeln!(::std::io::stderr(), $($arg)*);
+    }};
+}
 
 fn main() -> anyhow::Result<()> {
     // Parse command-line arguments
@@ -32,7 +43,7 @@ fn main() -> anyhow::Result<()> {
         Ok(0) => Ok(()),
         Ok(code) => exit_with(code),
         Err(e) if is_check => {
-            eprintln!("Error: {e:#}");
+            stderr_line!("Error: {e:#}");
             exit_with(2)
         }
         Err(e) => Err(e),
@@ -44,6 +55,21 @@ fn main() -> anyhow::Result<()> {
 fn exit_with(code: i32) -> ! {
     #[allow(clippy::exit)]
     std::process::exit(code)
+}
+
+/// Writes a command's rendered output to stdout. A reader that went away
+/// (`crawk deps | head`, quitting `less`) is not an error: the rest of the
+/// output is no longer wanted, so the run ends with its usual exit code. Any
+/// other write failure (e.g. a full disk) propagates as an error.
+fn write_stdout(output: &str) -> anyhow::Result<()> {
+    let mut stdout = io::stdout().lock();
+    match stdout
+        .write_all(output.as_bytes())
+        .and_then(|()| stdout.flush())
+    {
+        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+        result => result.context("failed to write output"),
+    }
 }
 
 /// Run the requested command. Returns the intended process exit code.
@@ -91,22 +117,22 @@ fn handle_check_command(crate_root: &Path, args: &CheckArgs) -> anyhow::Result<i
             || "crawk check".to_owned(),
             |cfg| format!("crawk check -c {}", cfg.display()),
         );
-        eprintln!("Scaffolded {}.", outcome.path.display());
-        eprintln!();
-        eprintln!("  Reorder the modules: highest-level layer first, lowest last.");
-        eprintln!("  A lower layer must never depend on a higher one.");
+        stderr_line!("Scaffolded {}.", outcome.path.display());
+        stderr_line!();
+        stderr_line!("  Reorder the modules: highest-level layer first, lowest last.");
+        stderr_line!("  A lower layer must never depend on a higher one.");
         if outcome.frozen_cycles > 0 {
             let (noun, tail) = if outcome.frozen_cycles == 1 {
                 ("loop", "untangle it and delete the entry")
             } else {
                 ("loops", "untangle them and delete the entries")
             };
-            eprintln!(
+            stderr_line!(
                 "  Froze {} existing dependency {noun} as `allow-cycle`; {tail}.",
                 outcome.frozen_cycles
             );
         }
-        eprintln!("  Then run `{rerun}`.");
+        stderr_line!("  Then run `{rerun}`.");
         return Ok(0);
     }
 
@@ -120,7 +146,7 @@ fn handle_check_command(crate_root: &Path, args: &CheckArgs) -> anyhow::Result<i
     let output = match args.format {
         CheckOutputFormat::Plain => format::check_cmd::render_plain(&report),
     };
-    print!("{output}");
+    write_stdout(&output)?;
     Ok(report.exit_code())
 }
 
@@ -156,14 +182,14 @@ fn handle_deps_command(crate_root: &Path, args: &DepsArgs) -> anyhow::Result<()>
 
     if output.is_empty() {
         if args.orphans {
-            eprintln!("No orphan modules found.");
+            stderr_line!("No orphan modules found.");
         } else if args.cycles.is_some() {
-            eprintln!("No dependency cycles found.");
+            stderr_line!("No dependency cycles found.");
         } else {
             info!("No inter-module dependencies found.");
         }
     } else {
-        print!("{output}");
+        write_stdout(&output)?;
     }
 
     Ok(())
@@ -177,7 +203,7 @@ fn render_path_output(
 ) -> anyhow::Result<String> {
     let sp = graph.shortest_paths(src, tgt)?;
     if sp.is_empty() {
-        eprintln!("No path from {src} to {tgt}.");
+        stderr_line!("No path from {src} to {tgt}.");
         return Ok(String::new());
     }
     info!(
@@ -299,7 +325,7 @@ fn handle_list_command(crate_root: &Path, args: &ListArgs) -> anyhow::Result<()>
                 format::list_cmd::render_list_table(&modules, &display_opts, crate_root)
             }
         };
-        print!("{output}");
+        write_stdout(&output)?;
     }
 
     Ok(())
@@ -323,7 +349,7 @@ fn handle_why_command(crate_root: &Path, args: &WhyArgs) -> anyhow::Result<()> {
             WhyOutputFormat::Plain => format::why_cmd::render_plain(&refs),
             WhyOutputFormat::Grouped => format::why_cmd::render_grouped(&refs),
         };
-        print!("{output}");
+        write_stdout(&output)?;
     }
 
     Ok(())
@@ -356,7 +382,7 @@ fn handle_use_command(crate_root: &Path, args: &UseArgs) -> anyhow::Result<()> {
         UseOutputFormat::Plain => format::use_cmd::render_flat(&result, args.depth),
         UseOutputFormat::Grouped => format::use_cmd::render_grouped(&result, args.depth),
     };
-    print!("{output}");
+    write_stdout(&output)?;
 
     Ok(())
 }

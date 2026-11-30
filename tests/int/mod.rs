@@ -1,5 +1,6 @@
 mod bin_names;
 mod check_command;
+mod closed_streams;
 mod command;
 mod deps_command;
 mod error_cases;

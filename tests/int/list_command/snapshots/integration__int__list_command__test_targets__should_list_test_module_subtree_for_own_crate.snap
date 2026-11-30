@@ -23,6 +23,7 @@ test@integration::int::check_command::init
 test@integration::int::check_command::layers
 test@integration::int::check_command::overview
 test@integration::int::check_command::restrict
+test@integration::int::closed_streams
 test@integration::int::command
 test@integration::int::deps_command
 test@integration::int::deps_command::basic
