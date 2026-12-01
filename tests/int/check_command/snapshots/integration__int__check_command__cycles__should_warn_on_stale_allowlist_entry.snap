@@ -15,3 +15,4 @@ exit_code: 0
 
 ----- stderr -----
 WARN allow-cycle [delta, standalone] (untangled in #2) covers no detected cycle; remove or update it
+All architectural rules satisfied.

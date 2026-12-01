@@ -4,9 +4,9 @@ info:
   program: crawk
   args:
     - "-p"
-    - /tmp/.tmpZ1ReY1
+    - /tmp/.tmpRxIKwW
     - use
-    - "main::tool::sub"
+    - "bin@test-broken-lib-top-up::tool::sub"
     - "-t"
 ---
 success: true
@@ -15,3 +15,4 @@ exit_code: 0
 
 ----- stderr -----
 WARN crate-root module discovery failed during bare-path top-up for 'tool::sub': Failed to parse file '[ROOT]/src/lib.rs': cannot parse string into token stream
+No internal references in 'bin@test-broken-lib-top-up::tool::sub'.

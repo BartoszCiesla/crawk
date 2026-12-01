@@ -18,7 +18,7 @@ SOURCE to TARGET. This is a drill-down from `deps` — it answers
 Both SOURCE and TARGET are `::` separated module paths without
 `crate::` prefix. e.g. "analyzer", "parser::visitor"
 
-Empty output (exit 0) means SOURCE has no references to TARGET.
+When SOURCE has no references to TARGET, a notice goes to stderr (exit 0).
 
 Use -r to include SOURCE's submodules in the search.
 

@@ -21,7 +21,7 @@ tag: [lib], [bin@name], [test@name]. Use --targets to always show the tag.
 With MODULE_PATH: scopes to that module's subtree (root included).
 Target tags are suppressed unless --targets is given.
 
-Empty output (exit 0) means no modules matched the filters.
+When no module matches the filters, a notice goes to stderr (exit 0).
 
 Note: global options (-p, -v, -l) must appear before the subcommand.
 

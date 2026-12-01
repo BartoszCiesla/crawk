@@ -6,22 +6,22 @@ use test_case::{test_case, test_matrix};
 // Empty module and glob edge cases
 // ============================================================================
 
-const NO_REFERENCES_NOTICE: &str = "No internal crate use statements found.";
+const NO_REFERENCES_NOTICE: &str = "No internal references in 'empty_module'.";
 
-// A module with no references is an empty result: under -v the notice is logged,
-// and the output is what each format renders for it (plain nothing, grouped the
-// module header). A module with references gets no notice.
+// A module with no references is an empty result: the notice goes to stderr
+// without -v, and stdout is what each format renders for it (plain nothing,
+// grouped the module header). A module with references gets no notice.
 #[test_case("empty_module", "plain", "", true; "empty module plain")]
 #[test_case("empty_module", "grouped", "empty_module\n", true; "empty module grouped")]
 #[test_case("file_module", "plain", "crate::nesting\n", false; "module with references")]
-fn should_log_notice_only_for_reference_free_module(
+fn should_print_notice_only_for_reference_free_module(
     module: &str,
     format: &str,
     expected_stdout: &str,
     notice: bool,
 ) {
     let output = crawk_modules()
-        .args(["-v", "use", module, "--format", format])
+        .args(["use", module, "--format", format])
         .output()
         .unwrap();
 

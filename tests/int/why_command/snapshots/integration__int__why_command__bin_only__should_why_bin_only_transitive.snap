@@ -6,7 +6,7 @@ info:
     - "-p"
     - fixtures/bin_only
     - why
-    - main
+    - bin@bin_only
     - utils
 ---
 success: true
@@ -14,3 +14,4 @@ exit_code: 0
 ----- stdout -----
 
 ----- stderr -----
+No references from 'bin@bin_only' to 'utils'.

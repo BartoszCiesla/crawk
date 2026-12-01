@@ -18,3 +18,4 @@ exit_code: 0
 version
 
 ----- stderr -----
+No internal references in 'version'.

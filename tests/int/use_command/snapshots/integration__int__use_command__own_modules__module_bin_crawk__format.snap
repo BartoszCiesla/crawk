@@ -4,10 +4,11 @@ info:
   program: crawk
   args:
     - use
-    - "bin:crawk::format"
+    - "bin@crawk::format"
 ---
 success: true
 exit_code: 0
 ----- stdout -----
 
 ----- stderr -----
+No internal references in 'bin@crawk::format'.

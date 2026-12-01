@@ -139,7 +139,7 @@ fn handle_check_command(crate_root: &Path, args: &CheckArgs) -> anyhow::Result<i
     let report = analyzer.check(crate_root, &opts)?;
 
     if report.is_clean() {
-        info!("All architectural rules satisfied.");
+        stderr_line!("All architectural rules satisfied.");
         return Ok(0);
     }
 
@@ -180,16 +180,22 @@ fn handle_deps_command(crate_root: &Path, args: &DepsArgs) -> anyhow::Result<()>
         render_deps_output(graph.edges(), &args.format)
     };
 
-    if output.is_empty() {
-        if args.orphans {
-            stderr_line!("No orphan modules found.");
-        } else if args.cycles.is_some() {
-            stderr_line!("No dependency cycles found.");
-        } else {
-            info!("No inter-module dependencies found.");
-        }
+    write_stdout(&output)?;
+    let empty_notice = if args.path.is_some() {
+        None // render_path_output reports a missing path itself
+    } else if args.orphans {
+        output.is_empty().then_some("No orphan modules found.")
+    } else if args.cycles.is_some() {
+        output.is_empty().then_some("No dependency cycles found.")
     } else {
-        write_stdout(&output)?;
+        // Judged by the graph, not the bytes: `-f dot` prints an empty digraph.
+        graph
+            .edges()
+            .is_empty()
+            .then_some("No inter-module dependencies found.")
+    };
+    if let Some(notice) = empty_notice {
+        stderr_line!("{notice}");
     }
 
     Ok(())
@@ -203,7 +209,7 @@ fn render_path_output(
 ) -> anyhow::Result<String> {
     let sp = graph.shortest_paths(src, tgt)?;
     if sp.is_empty() {
-        stderr_line!("No path from {src} to {tgt}.");
+        stderr_line!("No path from '{src}' to '{tgt}'.");
         return Ok(String::new());
     }
     info!(
@@ -310,7 +316,11 @@ fn handle_list_command(crate_root: &Path, args: &ListArgs) -> anyhow::Result<()>
     }
 
     if modules.is_empty() {
-        info!("No modules found.");
+        // Roots always survive `--depth`, so only `--filter` can empty the list.
+        match args.filter {
+            Some(ref filter) => stderr_line!("No modules match '{filter}'."),
+            None => stderr_line!("No modules found."),
+        }
     } else {
         let display_opts = format::list_cmd::ListDisplayOptions {
             show_source: args.display.show_source,
@@ -343,7 +353,7 @@ fn handle_why_command(crate_root: &Path, args: &WhyArgs) -> anyhow::Result<()> {
     let refs = analyzer.explain_dependency(&args.source, &args.target, &options)?;
 
     if refs.is_empty() {
-        info!("No references from '{}' to '{}'.", args.source, args.target);
+        stderr_line!("No references from '{}' to '{}'.", args.source, args.target);
     } else {
         let output = match args.format {
             WhyOutputFormat::Plain => format::why_cmd::render_plain(&refs),
@@ -374,15 +384,16 @@ fn handle_use_command(crate_root: &Path, args: &UseArgs) -> anyhow::Result<()> {
     // Log the source file of the analyzed module
     info!("Module file: {}", result.source_file().display());
 
-    // Rendered even when empty: grouped still lists the analysed modules.
-    if result.is_empty() {
-        info!("No internal crate use statements found.");
-    }
+    // Rendered even when empty: grouped still lists the analysed modules, and
+    // the notice follows them.
     let output = match args.format {
         UseOutputFormat::Plain => format::use_cmd::render_flat(&result, args.depth),
         UseOutputFormat::Grouped => format::use_cmd::render_grouped(&result, args.depth),
     };
     write_stdout(&output)?;
+    if result.is_empty() {
+        stderr_line!("No internal references in '{}'.", args.module_path);
+    }
 
     Ok(())
 }

@@ -13,3 +13,4 @@ exit_code: 0
 ----- stdout -----
 
 ----- stderr -----
+No internal references in 'inline_modules::nested'.

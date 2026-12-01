@@ -18,3 +18,4 @@ exit_code: 0
 constants
 
 ----- stderr -----
+No internal references in 'constants'.

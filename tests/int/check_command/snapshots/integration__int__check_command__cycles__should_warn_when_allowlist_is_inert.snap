@@ -15,3 +15,4 @@ exit_code: 0
 
 ----- stderr -----
 WARN allow-cycle entries have no effect while deny-cycles is false
+All architectural rules satisfied.

@@ -15,4 +15,4 @@ exit_code: 0
 ----- stdout -----
 
 ----- stderr -----
-No path from leaf to a.
+No path from 'leaf' to 'a'.

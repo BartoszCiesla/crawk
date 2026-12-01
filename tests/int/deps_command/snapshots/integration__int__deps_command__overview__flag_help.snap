@@ -30,7 +30,8 @@ Output is sorted alphabetically by source then target. Duplicate edges
 (produced by depth truncation or multiple references to the same module)
 and self-loops are removed automatically.
 
-Empty output (exit 0) means no inter-module dependencies were found.
+When no inter-module dependencies are found, a notice goes to stderr
+(exit 0); stdout is empty, or an empty graph with --format dot.
 
 Use --depth 1 for a bird's-eye view of top-level module relationships.
 Use --format dot to pipe directly into Graphviz:
@@ -94,7 +95,7 @@ Options:
             --show-apis   annotates cycle edges with the symbols that
                           create the dependency, helping locate the cause
           
-          Empty output means no cycles exist.
+          When there are no cycles, a notice goes to stderr (exit 0).
 
           Possible values:
           - detect:    Show only modules and edges involved in cycles (default)
@@ -120,7 +121,7 @@ Options:
           Respects --depth (orphans computed on truncated module paths).
           The --format and --show-apis flags are ignored.
           
-          Empty output means every module has at least one dependent.
+          When every module has a dependent, a notice goes to stderr (exit 0).
 
       --path <SOURCE> <TARGET>
           Show all shortest dependency paths from SOURCE to TARGET
@@ -145,7 +146,7 @@ Options:
             --format dot  full dependency graph with path edges highlighted
                           in red (bold) on top of all other edges
           
-          Prints "No path from SOURCE to TARGET." to stderr and exits 0
+          Prints "No path from 'SOURCE' to 'TARGET'." to stderr and exits 0
           when no dependency path exists between the two modules.
 
   -h, --help

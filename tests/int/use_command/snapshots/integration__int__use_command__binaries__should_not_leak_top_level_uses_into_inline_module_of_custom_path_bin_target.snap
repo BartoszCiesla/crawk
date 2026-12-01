@@ -6,10 +6,11 @@ info:
     - "-p"
     - fixtures/modules
     - use
-    - "app::app_only"
+    - "bin@modules-cli::app_only"
 ---
 success: true
 exit_code: 0
 ----- stdout -----
 
 ----- stderr -----
+No internal references in 'bin@modules-cli::app_only'.

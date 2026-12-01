@@ -30,7 +30,8 @@ otherwise lists the full paths to pick from; test modules count with -t.
 Note: references from binary targets use the library's crate name as
 prefix (e.g. "crawk::") rather than "crate::".
 
-Empty output (exit 0) means no internal crate dependencies were found.
+When no internal crate dependencies are found, a notice goes to stderr
+(exit 0); stdout is empty, or the module header with --format grouped.
 
 Note: global options (-p, -v, -l) must appear before the subcommand:
   crawk -p /path/to/crate use parser   ← correct

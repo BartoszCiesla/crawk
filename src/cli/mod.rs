@@ -120,7 +120,8 @@ pub(crate) enum CrawkCommands {
     /// Note: references from binary targets use the library's crate name as
     /// prefix (e.g. "crawk::") rather than "crate::".
     ///
-    /// Empty output (exit 0) means no internal crate dependencies were found.
+    /// When no internal crate dependencies are found, a notice goes to stderr
+    /// (exit 0); stdout is empty, or the module header with --format grouped.
     ///
     /// Note: global options (-p, -v, -l) must appear before the subcommand:
     ///   crawk -p /path/to/crate use parser   ← correct
@@ -140,7 +141,7 @@ pub(crate) enum CrawkCommands {
     /// With MODULE_PATH: scopes to that module's subtree (root included).
     /// Target tags are suppressed unless --targets is given.
     ///
-    /// Empty output (exit 0) means no modules matched the filters.
+    /// When no module matches the filters, a notice goes to stderr (exit 0).
     ///
     /// Note: global options (-p, -v, -l) must appear before the subcommand.
     #[clap(verbatim_doc_comment, visible_aliases = ["ls", "l"])]
@@ -167,7 +168,8 @@ pub(crate) enum CrawkCommands {
     /// (produced by depth truncation or multiple references to the same module)
     /// and self-loops are removed automatically.
     ///
-    /// Empty output (exit 0) means no inter-module dependencies were found.
+    /// When no inter-module dependencies are found, a notice goes to stderr
+    /// (exit 0); stdout is empty, or an empty graph with --format dot.
     ///
     /// Use --depth 1 for a bird's-eye view of top-level module relationships.
     /// Use --format dot to pipe directly into Graphviz:
@@ -187,7 +189,7 @@ pub(crate) enum CrawkCommands {
     /// Both SOURCE and TARGET are `::` separated module paths without
     /// `crate::` prefix. e.g. "analyzer", "parser::visitor"
     ///
-    /// Empty output (exit 0) means SOURCE has no references to TARGET.
+    /// When SOURCE has no references to TARGET, a notice goes to stderr (exit 0).
     ///
     /// Use -r to include SOURCE's submodules in the search.
     ///
@@ -487,7 +489,7 @@ pub(crate) struct DepsArgs {
     ///   --show-apis   annotates cycle edges with the symbols that
     ///                 create the dependency, helping locate the cause
     ///
-    /// Empty output means no cycles exist.
+    /// When there are no cycles, a notice goes to stderr (exit 0).
     #[clap(verbatim_doc_comment)]
     #[arg(
         long = "cycles",
@@ -523,7 +525,7 @@ pub(crate) struct DepsArgs {
     /// Respects --depth (orphans computed on truncated module paths).
     /// The --format and --show-apis flags are ignored.
     ///
-    /// Empty output means every module has at least one dependent.
+    /// When every module has a dependent, a notice goes to stderr (exit 0).
     #[clap(verbatim_doc_comment)]
     #[arg(long = "orphans", default_value_t = false, conflicts_with_all = ["cycles", "path"])]
     pub orphans: bool,
@@ -550,7 +552,7 @@ pub(crate) struct DepsArgs {
     ///   --format dot  full dependency graph with path edges highlighted
     ///                 in red (bold) on top of all other edges
     ///
-    /// Prints "No path from SOURCE to TARGET." to stderr and exits 0
+    /// Prints "No path from 'SOURCE' to 'TARGET'." to stderr and exits 0
     /// when no dependency path exists between the two modules.
     #[clap(verbatim_doc_comment)]
     #[arg(

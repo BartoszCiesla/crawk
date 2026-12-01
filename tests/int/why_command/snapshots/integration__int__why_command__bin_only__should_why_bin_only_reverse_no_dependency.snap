@@ -7,10 +7,11 @@ info:
     - fixtures/bin_only
     - why
     - config
-    - main
+    - bin@bin_only
 ---
 success: true
 exit_code: 0
 ----- stdout -----
 
 ----- stderr -----
+No references from 'config' to 'bin@bin_only'.
