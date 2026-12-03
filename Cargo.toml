@@ -18,23 +18,23 @@ bin-dir = "{bin}{binary-ext}"
 pkg-fmt = "tgz"
 
 [dependencies]
-anyhow = "1.0.104"
+anyhow = "1.0.105"
 cargo_metadata = "0.23.1"
-clap = { version = "4.6.7", features = ["derive", "cargo"] }
+clap = { version = "4.6.10", features = ["derive", "cargo"] }
 comfy-table = "8.0.1"
 const_format = "0.2.37"
-owo-colors = "4.4.0"
+owo-colors = "4.4.2"
 proc-macro2 = "1.0.107"
 serde = { version = "1.0.229", features = ["derive"] }
 syn = { version = "3.0.10", features = ["full", "parsing", "visit", "proc-macro"] }
 thiserror = "2.0.21"
-toml = "1.2.1"
+toml = "1.2.3"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 
 [build-dependencies]
-anyhow = "1.0.104"
-vergen-git2 = { version = "10.0.3", features = ["build", "cargo", "rustc", "si"] }
+anyhow = "1.0.105"
+vergen-git2 = { version = "10.1.0", features = ["build", "cargo", "rustc", "si"] }
 
 [dev-dependencies]
 insta = { version = "1.49.0", features = ["filters"] }
