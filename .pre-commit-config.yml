@@ -37,7 +37,7 @@ repos:
   # that executable is replaced with the symlink to the typos installed in the system (via Nix or cargo).
   - repo: https://github.com/zizmorcore/zizmor-pre-commit
     # Zizmor version.
-    rev: v1.24.1
+    rev: v1.33.1
     hooks:
       # Run the linter.
       - id: zizmor
@@ -102,7 +102,7 @@ repos:
         name: cargo sort check
         entry: cargo
         language: system
-        args: ["sort", "--check", "--workspace"]
+        args: ["sort", "--check"]
         types_or: [cargo, cargo-lock]
         pass_filenames: false
       - id: cargo-machete
