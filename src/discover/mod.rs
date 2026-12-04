@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use crate::cache::ParseCache;
+use crate::cache::{ParseCache, ParseSourceError};
 use crate::constants::LIB_ROOT;
 use crate::module_path::target_root;
 use tracing::info;
@@ -217,6 +217,18 @@ impl CrateInfoError {
     #[must_use]
     pub const fn is_module_not_found(&self) -> bool {
         matches!(self, Self::ModuleNotFound { .. })
+    }
+}
+
+impl From<ParseSourceError> for CrateInfoError {
+    fn from(error: ParseSourceError) -> Self {
+        match error {
+            ParseSourceError::Io { path, source } => Self::FileRead { path, source },
+            ParseSourceError::TooLarge { path, size, limit } => {
+                Self::FileTooLarge { path, size, limit }
+            }
+            ParseSourceError::Parse { path, message } => Self::ParseError { path, message },
+        }
     }
 }
 
@@ -814,6 +826,43 @@ mod tests {
     use std::fs;
     use std::path::Path;
     use test_case::test_case;
+
+    /// Each way a source file can fail keeps its own variant and message on
+    /// the discovery path.
+    #[test]
+    fn parse_source_error_maps_onto_crate_info_error() {
+        let path = PathBuf::from("src/foo.rs");
+        let io = CrateInfoError::from(ParseSourceError::Io {
+            path: path.clone(),
+            source: std::io::Error::new(std::io::ErrorKind::NotFound, "gone"),
+        });
+        assert!(matches!(&io, CrateInfoError::FileRead { path: p, .. } if *p == path));
+        assert_eq!(io.to_string(), "Failed to read file 'src/foo.rs': gone");
+
+        let too_large = CrateInfoError::from(ParseSourceError::TooLarge {
+            path: path.clone(),
+            size: 11,
+            limit: 10,
+        });
+        assert!(matches!(
+            &too_large,
+            CrateInfoError::FileTooLarge { path: p, size: 11, limit: 10 } if *p == path
+        ));
+        assert_eq!(
+            too_large.to_string(),
+            "File too large 'src/foo.rs': 11 bytes (limit 10 bytes)"
+        );
+
+        let parse = CrateInfoError::from(ParseSourceError::Parse {
+            path: path.clone(),
+            message: "expected `;`".to_owned(),
+        });
+        assert!(matches!(&parse, CrateInfoError::ParseError { path: p, .. } if *p == path));
+        assert_eq!(
+            parse.to_string(),
+            "Failed to parse file 'src/foo.rs': expected `;`"
+        );
+    }
 
     /// Writes a library package named `name` into `dir`: an empty
     /// `src/lib.rs` and a manifest, with `manifest_tail` appended after the

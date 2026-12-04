@@ -25,9 +25,8 @@ use crate::constants::LIB_ROOT;
 use crate::discover::CrateInfo;
 use crate::module_path::{is_in_subtree, parent_module};
 use crate::reference::{PathPrefix, TypeReference};
-use crate::utils::{descend_inline_module, read_source_file};
+use crate::utils::descend_inline_module;
 use std::path::Path;
-use std::rc::Rc;
 use syn::{Item, UseTree};
 use tracing::{debug, info};
 
@@ -56,17 +55,7 @@ pub(crate) fn extract_public_items(
     caller_module: &str,
     cache: &mut ParseCache,
 ) -> Option<Vec<String>> {
-    // Can't use `cache.get_or_parse` here: this function returns `Option`,
-    // but `get_or_parse` requires a `Result`-returning closure.
-    let file = if let Some(cached) = cache.get(file_path) {
-        cached
-    } else {
-        let content = read_source_file(file_path).ok()?;
-        let parsed = syn::parse_file(&content).ok()?;
-        let rc = Rc::new(parsed);
-        cache.insert(file_path.to_path_buf(), Rc::clone(&rc));
-        rc
-    };
+    let file = cache.get_or_read(file_path).ok()?;
 
     let items = if inline_module.is_empty() {
         &file.items
@@ -535,6 +524,13 @@ pub use std::collections::{{HashMap, HashSet}};
     fn returns_none_for_nonexistent_file() {
         let result = extract(Path::new("/nonexistent/file.rs"), &[]);
         assert!(result.is_none());
+    }
+
+    #[test]
+    fn returns_none_for_unparsable_file() {
+        let mut f = NamedTempFile::new().unwrap();
+        writeln!(f, "pub fn (").unwrap();
+        assert!(extract(f.path(), &[]).is_none());
     }
 
     #[test]

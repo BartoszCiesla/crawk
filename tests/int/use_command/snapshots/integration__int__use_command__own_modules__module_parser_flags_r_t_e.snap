@@ -13,7 +13,9 @@ success: true
 exit_code: 0
 ----- stdout -----
 crate::analyzer::expand_groups
+crate::cache::MAX_FILE_BYTES
 crate::cache::ParseCache
+crate::cache::ParseSourceError
 crate::constants::PATH_QUALIFIER_CRATE
 crate::constants::PATH_QUALIFIER_SELF
 crate::constants::PATH_QUALIFIER_SUPER
@@ -30,10 +32,6 @@ crate::reference::PathPrefix::None
 crate::reference::PathPrefix::Super
 crate::reference::PathSuffix::Group
 crate::reference::TypeReference
-crate::utils::MAX_FILE_BYTES
-crate::utils::ReadFileError
-crate::utils::ReadFileError::TooLarge
 crate::utils::descend_inline_module
-crate::utils::read_source_file
 
 ----- stderr -----

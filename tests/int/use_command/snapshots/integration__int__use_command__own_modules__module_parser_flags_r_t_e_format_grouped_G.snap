@@ -17,14 +17,14 @@ exit_code: 0
 ----- stdout -----
 parser
  - crate::cache::ParseCache
+ - crate::cache::ParseSourceError
  - crate::parser::visitor::ModuleVisitor
  - crate::reference::PathPrefix
  - crate::reference::TypeReference
- - crate::utils::ReadFileError
  - crate::utils::descend_inline_module
- - crate::utils::read_source_file
 parser::tests
  - crate::analyzer::expand_groups
+ - crate::cache::MAX_FILE_BYTES
  - crate::parser::AnalyzerError
  - crate::parser::CrateAnalyzer
  - crate::parser::Result
@@ -33,9 +33,6 @@ parser::tests
  - crate::reference::PathPrefix::Crate
  - crate::reference::PathPrefix::Super
  - crate::reference::PathSuffix::Group
- - crate::utils::MAX_FILE_BYTES
- - crate::utils::ReadFileError
- - crate::utils::ReadFileError::TooLarge
 parser::visitor
  - crate::constants::PATH_QUALIFIER_CRATE
  - crate::constants::PATH_QUALIFIER_SELF

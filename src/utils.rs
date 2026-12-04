@@ -1,35 +1,9 @@
 //! Shared utility functions used across multiple modules.
 
 use proc_macro2::TokenTree;
-use std::path::Path;
 use syn::{Attribute, Item, Meta};
-use thiserror::Error;
 
 use crate::constants::{ATTR_CFG, MODULE_NAME_TEST};
-
-/// Maximum source file size accepted by the analyzer (10 MiB).
-pub(crate) const MAX_FILE_BYTES: u64 = 10 * 1024 * 1024;
-
-/// Error returned by [`read_source_file`].
-#[derive(Debug, Error)]
-pub(crate) enum ReadFileError {
-    #[error("I/O error: {0}")]
-    Io(#[from] std::io::Error),
-    #[error("file too large: {size} bytes (limit {limit} bytes)")]
-    TooLarge { size: u64, limit: u64 },
-}
-
-/// Reads a source file, rejecting files larger than [`MAX_FILE_BYTES`].
-pub(crate) fn read_source_file(path: &Path) -> Result<String, ReadFileError> {
-    let size = std::fs::metadata(path)?.len();
-    if size > MAX_FILE_BYTES {
-        return Err(ReadFileError::TooLarge {
-            size,
-            limit: MAX_FILE_BYTES,
-        });
-    }
-    Ok(std::fs::read_to_string(path)?)
-}
 
 /// Navigate the AST into nested inline modules by path segments.
 ///
@@ -222,21 +196,5 @@ mod tests {
         let items = vec![inline_mod("utils", &[struct_item("Bar")])];
         let path: Vec<String> = vec!["utils".to_owned()];
         assert!(descend_inline_module(&items, &path).is_some());
-    }
-
-    // --- read_source_file ---
-
-    #[test]
-    fn read_source_file_rejects_file_exceeding_limit() {
-        let file = tempfile::NamedTempFile::new().expect("create temp file");
-        file.as_file()
-            .set_len(MAX_FILE_BYTES + 1)
-            .expect("set file length");
-        let err = read_source_file(file.path()).unwrap_err();
-        assert!(matches!(
-            err,
-            ReadFileError::TooLarge { size, limit }
-                if size == MAX_FILE_BYTES + 1 && limit == MAX_FILE_BYTES
-        ));
     }
 }

@@ -13,6 +13,7 @@ success: true
 exit_code: 0
 ----- stdout -----
 crate::cache::ParseCache
+crate::cache::ParseSourceError
 crate::constants::BIN_ROOT_PREFIX
 crate::constants::LIB_ROOT
 crate::constants::MODULE_FILE_NAME
@@ -29,8 +30,6 @@ crate::discover::is_library_target
 crate::discover::module_tree::*
 crate::module_path::split_parent
 crate::module_path::target_root
-crate::utils::ReadFileError
 crate::utils::has_cfg_test
-crate::utils::read_source_file
 
 ----- stderr -----

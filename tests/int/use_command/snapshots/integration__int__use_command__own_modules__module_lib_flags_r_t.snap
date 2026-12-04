@@ -15,7 +15,9 @@ crate::analyzer::*
 crate::analyzer::Analyzer
 crate::analyzer::expand_groups
 crate::cache::*
+crate::cache::MAX_FILE_BYTES
 crate::cache::ParseCache
+crate::cache::{ParseCache, ParseSourceError}
 crate::constants::LIB_ROOT
 crate::constants::PATH_QUALIFIER_SELF
 crate::constants::{ATTR_CFG, MODULE_NAME_TEST}
@@ -111,10 +113,7 @@ crate::rules::{AllowedCycle, DenyRule, LayerRule, ModulePattern, RestrictRule, R
 crate::rules::{CheckOptions, CheckReport, InitOutcome, Violation, ViolationKind}
 crate::rules::{self, CheckOptions, CheckReport, InitOutcome, RuleSet}
 crate::utils::*
-crate::utils::ReadFileError::TooLarge
-crate::utils::{MAX_FILE_BYTES, ReadFileError}
-crate::utils::{ReadFileError, descend_inline_module, read_source_file}
-crate::utils::{ReadFileError, has_cfg_test, read_source_file}
-crate::utils::{descend_inline_module, read_source_file}
+crate::utils::descend_inline_module
+crate::utils::has_cfg_test
 
 ----- stderr -----

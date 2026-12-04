@@ -9,8 +9,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use crate::cache::ParseCache;
-use crate::utils::{ReadFileError, descend_inline_module, read_source_file};
+use crate::cache::{ParseCache, ParseSourceError};
+use crate::utils::descend_inline_module;
 
 use syn::File;
 use syn::visit::Visit;
@@ -73,6 +73,18 @@ pub(crate) enum AnalyzerError {
     },
 }
 
+impl From<ParseSourceError> for AnalyzerError {
+    fn from(error: ParseSourceError) -> Self {
+        match error {
+            ParseSourceError::Io { path, source } => Self::FileRead { path, source },
+            ParseSourceError::TooLarge { path, size, limit } => {
+                Self::FileTooLarge { path, size, limit }
+            }
+            ParseSourceError::Parse { path, message } => Self::Parse { path, message },
+        }
+    }
+}
+
 /// Result type for analyzer operations.
 pub(crate) type Result<T> = std::result::Result<T, AnalyzerError>;
 
@@ -121,23 +133,7 @@ impl CrateAnalyzer {
         root_children: HashSet<String>,
         cache: &mut ParseCache,
     ) -> Result<&[TypeReference]> {
-        let syntax: Rc<File> = cache.get_or_parse(path, |p| {
-            let content = read_source_file(p).map_err(|e| match e {
-                ReadFileError::Io(source) => AnalyzerError::FileRead {
-                    path: p.to_path_buf(),
-                    source,
-                },
-                ReadFileError::TooLarge { size, limit } => AnalyzerError::FileTooLarge {
-                    path: p.to_path_buf(),
-                    size,
-                    limit,
-                },
-            })?;
-            syn::parse_file(&content).map_err(|e| AnalyzerError::Parse {
-                path: p.to_path_buf(),
-                message: e.to_string(),
-            })
-        })?;
+        let syntax: Rc<File> = cache.get_or_read(path)?;
 
         let module = module.into();
         let mut visitor = ModuleVisitor::new(
@@ -811,16 +807,63 @@ mod tests {
     }
 
     #[test]
-    fn read_source_file_returns_file_too_large_when_size_exceeds_limit() {
-        use crate::utils::{MAX_FILE_BYTES, ReadFileError};
-        use std::io::Write;
-        let mut f = NamedTempFile::new().unwrap();
-        let chunk = vec![b' '; 1024];
-        for _ in 0..=(MAX_FILE_BYTES / 1024) {
-            f.write_all(&chunk).unwrap();
-        }
-        f.flush().unwrap();
-        let err = read_source_file(f.path()).unwrap_err();
-        assert!(matches!(err, ReadFileError::TooLarge { limit, .. } if limit == MAX_FILE_BYTES));
+    fn parse_file_returns_file_too_large_when_size_exceeds_limit() {
+        use crate::cache::MAX_FILE_BYTES;
+        let f = NamedTempFile::new().unwrap();
+        f.as_file().set_len(MAX_FILE_BYTES + 1).unwrap();
+        let mut analyzer = CrateAnalyzer::new(Some("test"));
+        let mut cache = ParseCache::new();
+        let err = analyzer
+            .parse_file(
+                "mod",
+                f.path(),
+                &[],
+                HashSet::new(),
+                HashSet::new(),
+                &mut cache,
+            )
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            AnalyzerError::FileTooLarge { size, limit, .. }
+                if size == MAX_FILE_BYTES + 1 && limit == MAX_FILE_BYTES
+        ));
+    }
+
+    /// Each way a source file can fail keeps its own variant and message on
+    /// the analysis path.
+    #[test]
+    fn parse_source_error_maps_onto_analyzer_error() {
+        let path = PathBuf::from("src/foo.rs");
+        let io = AnalyzerError::from(ParseSourceError::Io {
+            path: path.clone(),
+            source: std::io::Error::new(std::io::ErrorKind::NotFound, "gone"),
+        });
+        assert!(matches!(&io, AnalyzerError::FileRead { path: p, .. } if *p == path));
+        assert_eq!(io.to_string(), "Failed to read file 'src/foo.rs': gone");
+
+        let too_large = AnalyzerError::from(ParseSourceError::TooLarge {
+            path: path.clone(),
+            size: 11,
+            limit: 10,
+        });
+        assert!(matches!(
+            &too_large,
+            AnalyzerError::FileTooLarge { path: p, size: 11, limit: 10 } if *p == path
+        ));
+        assert_eq!(
+            too_large.to_string(),
+            "File too large 'src/foo.rs': 11 bytes (limit 10 bytes)"
+        );
+
+        let parse = AnalyzerError::from(ParseSourceError::Parse {
+            path: path.clone(),
+            message: "expected `;`".to_owned(),
+        });
+        assert!(matches!(&parse, AnalyzerError::Parse { path: p, .. } if *p == path));
+        assert_eq!(
+            parse.to_string(),
+            "Failed to parse file 'src/foo.rs': expected `;`"
+        );
     }
 }

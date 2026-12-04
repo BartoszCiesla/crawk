@@ -90,10 +90,13 @@ analyzer::tests
  - crate::reference::PathSuffix
 cache
 cache::tests
+ - crate::cache::MAX_FILE_BYTES
  - crate::cache::ParseCache
+ - crate::cache::ParseSourceError
 constants
 discover
  - crate::cache::ParseCache
+ - crate::cache::ParseSourceError
  - crate::constants::LIB_ROOT
  - crate::module_path::target_root
 discover::module_tree
@@ -110,9 +113,7 @@ discover::module_tree
  - crate::discover::is_library_target
  - crate::module_path::split_parent
  - crate::module_path::target_root
- - crate::utils::ReadFileError
  - crate::utils::has_cfg_test
- - crate::utils::read_source_file
 discover::module_tree::tests
  - crate::discover::TargetKind
 discover::tests
@@ -188,22 +189,20 @@ module_path::tests
  - crate::module_path::target_root
 parser
  - crate::cache::ParseCache
+ - crate::cache::ParseSourceError
  - crate::parser::visitor
  - crate::reference::PathPrefix
  - crate::reference::TypeReference
- - crate::utils::ReadFileError
  - crate::utils::descend_inline_module
- - crate::utils::read_source_file
 parser::tests
  - crate::analyzer::expand_groups
+ - crate::cache::MAX_FILE_BYTES
  - crate::parser::AnalyzerError
  - crate::parser::CrateAnalyzer
  - crate::parser::Result
  - crate::reference::GroupItem
  - crate::reference::PathPrefix
  - crate::reference::PathSuffix
- - crate::utils::MAX_FILE_BYTES
- - crate::utils::ReadFileError
 parser::visitor
  - crate::constants::PATH_QUALIFIER_CRATE
  - crate::constants::PATH_QUALIFIER_SELF
@@ -230,7 +229,6 @@ resolve
  - crate::reference::PathPrefix
  - crate::reference::TypeReference
  - crate::utils::descend_inline_module
- - crate::utils::read_source_file
 resolve::tests
  - crate::resolve::extract_public_items
  - crate::resolve::resolve_glob
@@ -297,11 +295,8 @@ utils
  - crate::constants::ATTR_CFG
  - crate::constants::MODULE_NAME_TEST
 utils::tests
- - crate::utils::MAX_FILE_BYTES
- - crate::utils::ReadFileError
  - crate::utils::descend_inline_module
  - crate::utils::has_cfg_test
- - crate::utils::read_source_file
 version
 
 ----- stderr -----

@@ -10,7 +10,7 @@ info:
 success: true
 exit_code: 0
 ----- stdout -----
-crate::cache::ParseCache
+crate::cache::{ParseCache, ParseSourceError}
 crate::constants::LIB_ROOT
 crate::discover::*
 crate::module_path::target_root

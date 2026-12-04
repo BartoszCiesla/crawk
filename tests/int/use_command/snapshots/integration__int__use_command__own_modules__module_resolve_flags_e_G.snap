@@ -19,6 +19,5 @@ crate::module_path::parent_module
 crate::reference::PathPrefix
 crate::reference::TypeReference
 crate::utils::descend_inline_module
-crate::utils::read_source_file
 
 ----- stderr -----

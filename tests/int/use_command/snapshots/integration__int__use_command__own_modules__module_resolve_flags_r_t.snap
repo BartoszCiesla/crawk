@@ -17,6 +17,6 @@ crate::discover::CrateInfo
 crate::module_path::{is_in_subtree, parent_module}
 crate::reference::{PathPrefix, TypeReference}
 crate::resolve::*
-crate::utils::{descend_inline_module, read_source_file}
+crate::utils::descend_inline_module
 
 ----- stderr -----

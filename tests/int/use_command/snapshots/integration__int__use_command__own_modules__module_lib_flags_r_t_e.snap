@@ -16,7 +16,9 @@ crate::analyzer::*
 crate::analyzer::Analyzer
 crate::analyzer::expand_groups
 crate::cache::*
+crate::cache::MAX_FILE_BYTES
 crate::cache::ParseCache
+crate::cache::ParseSourceError
 crate::constants::ATTR_CFG
 crate::constants::BIN_ROOT_PREFIX
 crate::constants::LIB_ROOT
@@ -123,11 +125,7 @@ crate::rules::load::scaffold_config
 crate::rules::resolve_config_path
 crate::rules::scaffold_config
 crate::utils::*
-crate::utils::MAX_FILE_BYTES
-crate::utils::ReadFileError
-crate::utils::ReadFileError::TooLarge
 crate::utils::descend_inline_module
 crate::utils::has_cfg_test
-crate::utils::read_source_file
 
 ----- stderr -----

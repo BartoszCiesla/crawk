@@ -106,9 +106,9 @@ parser -> parser::visitor
 parser -> reference
 parser -> utils
 parser::tests -> analyzer
+parser::tests -> cache
 parser::tests -> parser
 parser::tests -> reference
-parser::tests -> utils
 parser::visitor -> constants
 parser::visitor -> reference
 parser::visitor::tests -> parser::visitor

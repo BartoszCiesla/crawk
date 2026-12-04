@@ -12,6 +12,7 @@ exit_code: 0
 ----- stdout -----
 crate::analyzer::Analyzer
 crate::cache::ParseCache
+crate::cache::{ParseCache, ParseSourceError}
 crate::constants::LIB_ROOT
 crate::constants::PATH_QUALIFIER_SELF
 crate::constants::{ATTR_CFG, MODULE_NAME_TEST}
@@ -76,8 +77,7 @@ crate::rules::{AllowedCycle, CheckReport, LayerPos, RuleSet, Violation, Violatio
 crate::rules::{AllowedCycle, DenyRule, InitOutcome, LayerRule, ModulePattern, RestrictRule, RuleSet, is_parent_child_cycle}
 crate::rules::{CheckOptions, CheckReport, InitOutcome, Violation, ViolationKind}
 crate::rules::{self, CheckOptions, CheckReport, InitOutcome, RuleSet}
-crate::utils::{ReadFileError, descend_inline_module, read_source_file}
-crate::utils::{ReadFileError, has_cfg_test, read_source_file}
-crate::utils::{descend_inline_module, read_source_file}
+crate::utils::descend_inline_module
+crate::utils::has_cfg_test
 
 ----- stderr -----

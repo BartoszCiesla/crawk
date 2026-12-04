@@ -29,7 +29,7 @@ use syn::Item;
 
 use crate::constants::{BIN_ROOT_PREFIX, MODULE_FILE_NAME, TEST_ROOT_PREFIX};
 use crate::module_path::{split_parent, target_root};
-use crate::utils::{ReadFileError, has_cfg_test, read_source_file};
+use crate::utils::has_cfg_test;
 use tracing::{debug, info};
 
 use super::{
@@ -1029,36 +1029,14 @@ impl CrateInfo {
         (module_path.to_owned(), vec![])
     }
 
-    /// Reads and parses a Rust source file (no cache).
-    ///
-    /// Uses the size-guarded [`read_source_file`] so that files exceeding
-    /// [`MAX_FILE_BYTES`](crate::utils::MAX_FILE_BYTES) are rejected here, on the
-    /// discovery path — which runs first and populates the shared [`ParseCache`]
-    /// before the analyzer's own guarded read would ever see a cache miss.
-    fn parse_source_file(path: &Path) -> Result<syn::File> {
-        let content = read_source_file(path).map_err(|e| match e {
-            ReadFileError::Io(source) => CrateInfoError::FileRead {
-                path: path.to_path_buf(),
-                source,
-            },
-            ReadFileError::TooLarge { size, limit } => CrateInfoError::FileTooLarge {
-                path: path.to_path_buf(),
-                size,
-                limit,
-            },
-        })?;
-        syn::parse_file(&content).map_err(|e| CrateInfoError::ParseError {
-            path: path.to_path_buf(),
-            message: e.to_string(),
-        })
-    }
-
     /// Reads and parses a Rust source file, returning a cached `Rc<syn::File>`.
     ///
-    /// On first access the file is read and parsed; subsequent calls for the same
-    /// path return a clone of the existing `Rc` without any I/O or parsing.
+    /// The read is size-guarded by [`MAX_FILE_BYTES`](crate::cache::MAX_FILE_BYTES),
+    /// so oversized files are rejected here, on the discovery path — which runs
+    /// first and populates the shared [`ParseCache`] before the analyzer ever
+    /// sees a cache miss.
     fn parse_cached(path: &Path, cache: &mut ParseCache) -> Result<Rc<syn::File>> {
-        cache.get_or_parse(path, Self::parse_source_file)
+        Ok(cache.get_or_read(path)?)
     }
 
     #[allow(clippy::doc_link_with_quotes)]
