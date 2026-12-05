@@ -6,7 +6,7 @@ mod format;
 mod logger;
 
 use anyhow::Context as _;
-use clap::Parser;
+use clap::{Parser, ValueEnum as _};
 use cli::{
     CheckArgs, CheckOutputFormat, CrawkArgs, CrawkCommands, CyclesMode, DepsArgs, DepsOutputFormat,
     ListArgs, ListOutputFormat, UseArgs, UseOutputFormat, WhyArgs, WhyOutputFormat,
@@ -249,9 +249,10 @@ fn render_cycles_output(
     }
     info!("Found {} dependency cycle(s).", cycles.len());
     if *cycles_mode == CyclesMode::Highlight && args.format != DepsOutputFormat::Dot {
+        let format = args.format.to_possible_value();
         warn!(
             "--cycles highlight has no effect with {} format, showing cycles only",
-            args.format
+            format.as_ref().map_or("", |value| value.get_name())
         );
     }
     match (&args.format, cycles_mode) {

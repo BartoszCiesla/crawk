@@ -5,7 +5,6 @@ use anyhow::Context;
 use clap::{ArgAction, Parser, Subcommand, ValueEnum};
 use crawk::version;
 use overview::generate_after_help;
-use std::fmt::{Display, Formatter, Result as FmtResult};
 use std::path::PathBuf;
 use tracing_subscriber::filter::LevelFilter;
 use validation::{validate_depth, validate_module_path};
@@ -268,15 +267,6 @@ pub(crate) enum UseOutputFormat {
     Grouped,
 }
 
-impl Display for UseOutputFormat {
-    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
-        match self {
-            Self::Plain => f.write_str("plain"),
-            Self::Grouped => f.write_str("grouped"),
-        }
-    }
-}
-
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Parser, Debug, Clone)]
 /// Arguments for the `use` subcommand — selects the module and controls analysis options.
@@ -322,7 +312,7 @@ pub(crate) struct UseArgs {
     /// plain   — flat sorted list (default)
     /// grouped — grouped by source module
     #[clap(verbatim_doc_comment)]
-    #[arg(short = 'f', long = "format", default_value_t = UseOutputFormat::Plain)]
+    #[arg(short = 'f', long = "format", value_enum, default_value_t = UseOutputFormat::Plain)]
     pub format: UseOutputFormat,
 
     /// Resolve glob imports (`use crate::foo::*`) to explicit items
@@ -348,15 +338,6 @@ pub(crate) enum ListOutputFormat {
     Plain,
     /// ASCII table with aligned columns
     Table,
-}
-
-impl Display for ListOutputFormat {
-    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
-        match self {
-            Self::Plain => f.write_str("plain"),
-            Self::Table => f.write_str("table"),
-        }
-    }
 }
 
 #[derive(Parser, Debug, Clone)]
@@ -400,7 +381,7 @@ pub(crate) struct ListArgs {
     /// plain — one module per line (default)
     /// table — ASCII table with aligned columns
     #[clap(verbatim_doc_comment)]
-    #[arg(short = 'f', long = "format", default_value_t = ListOutputFormat::Plain)]
+    #[arg(short = 'f', long = "format", value_enum, default_value_t = ListOutputFormat::Plain)]
     pub format: ListOutputFormat,
 }
 
@@ -424,16 +405,6 @@ pub(crate) enum DepsOutputFormat {
     Grouped,
     /// Graphviz DOT format
     Dot,
-}
-
-impl Display for DepsOutputFormat {
-    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
-        match self {
-            Self::Plain => f.write_str("plain"),
-            Self::Grouped => f.write_str("grouped"),
-            Self::Dot => f.write_str("dot"),
-        }
-    }
 }
 
 #[derive(Parser, Debug, Clone)]
@@ -463,7 +434,7 @@ pub(crate) struct DepsArgs {
     /// grouped — grouped by source module with fan-out counts
     /// dot     — Graphviz DOT (pipe to `dot -Tsvg -o deps.svg` or `xdot -`)
     #[clap(verbatim_doc_comment)]
-    #[arg(short = 'f', long = "format", default_value_t = DepsOutputFormat::Plain)]
+    #[arg(short = 'f', long = "format", value_enum, default_value_t = DepsOutputFormat::Plain)]
     pub format: DepsOutputFormat,
 
     /// Detect and display dependency cycles (strongly connected components)
@@ -598,15 +569,6 @@ pub(crate) enum WhyOutputFormat {
     Grouped,
 }
 
-impl Display for WhyOutputFormat {
-    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
-        match self {
-            Self::Plain => f.write_str("plain"),
-            Self::Grouped => f.write_str("grouped"),
-        }
-    }
-}
-
 #[derive(Parser, Debug, Clone)]
 /// Arguments for the `why` subcommand — explains a dependency between two modules.
 pub(crate) struct WhyArgs {
@@ -635,7 +597,7 @@ pub(crate) struct WhyArgs {
     /// plain   — flat sorted list of references (default)
     /// grouped — grouped by source submodule (useful with -r)
     #[clap(verbatim_doc_comment)]
-    #[arg(short = 'f', long = "format", default_value_t = WhyOutputFormat::Plain)]
+    #[arg(short = 'f', long = "format", value_enum, default_value_t = WhyOutputFormat::Plain)]
     pub format: WhyOutputFormat,
 }
 
@@ -644,14 +606,6 @@ pub(crate) enum CheckOutputFormat {
     /// One violation per line (default)
     #[default]
     Plain,
-}
-
-impl Display for CheckOutputFormat {
-    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
-        match self {
-            Self::Plain => f.write_str("plain"),
-        }
-    }
 }
 
 #[derive(Parser, Debug, Clone)]
@@ -691,54 +645,57 @@ pub(crate) struct CheckArgs {
     ///
     /// plain — one violation per line (default)
     #[clap(verbatim_doc_comment)]
-    #[arg(short = 'f', long = "format", default_value_t = CheckOutputFormat::Plain)]
+    #[arg(short = 'f', long = "format", value_enum, default_value_t = CheckOutputFormat::Plain)]
     pub format: CheckOutputFormat,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fmt::Debug;
 
-    /// Every `Display` string must equal the variant's `ValueEnum` name.
-    ///
-    /// clap renders `[default: …]` in `--help` through `Display` but parses
-    /// `--format` through `ValueEnum`, so a drift between the two makes the
-    /// help text advertise a value the parser rejects.
-    fn assert_display_matches_value_enum<T: ValueEnum + Display + Debug>() {
-        for variant in T::value_variants() {
-            assert_eq!(
-                variant
-                    .to_possible_value()
-                    .map(|value| value.get_name().to_owned()),
-                Some(variant.to_string()),
-                "Display for {variant:?} drifts from its ValueEnum name"
-            );
-        }
+    /// Parses a command line and returns its subcommand.
+    fn command(args: &[&str]) -> CrawkCommands {
+        CrawkArgs::try_parse_from(args).unwrap().command
     }
 
+    /// Without `-f`, every command parses the `[default: …]` string clap shows
+    /// in `--help` back into the format enum's default variant.
     #[test]
-    fn test_use_output_format_display_matches_value_enum() {
-        assert_display_matches_value_enum::<UseOutputFormat>();
-    }
-
-    #[test]
-    fn test_list_output_format_display_matches_value_enum() {
-        assert_display_matches_value_enum::<ListOutputFormat>();
-    }
-
-    #[test]
-    fn test_deps_output_format_display_matches_value_enum() {
-        assert_display_matches_value_enum::<DepsOutputFormat>();
-    }
-
-    #[test]
-    fn test_why_output_format_display_matches_value_enum() {
-        assert_display_matches_value_enum::<WhyOutputFormat>();
-    }
-
-    #[test]
-    fn test_check_output_format_display_matches_value_enum() {
-        assert_display_matches_value_enum::<CheckOutputFormat>();
+    fn test_format_defaults_to_plain() {
+        assert!(matches!(
+            command(&["crawk", "use", "foo"]),
+            CrawkCommands::Use(UseArgs {
+                format: UseOutputFormat::Plain,
+                ..
+            })
+        ));
+        assert!(matches!(
+            command(&["crawk", "list"]),
+            CrawkCommands::List(ListArgs {
+                format: ListOutputFormat::Plain,
+                ..
+            })
+        ));
+        assert!(matches!(
+            command(&["crawk", "deps"]),
+            CrawkCommands::Deps(DepsArgs {
+                format: DepsOutputFormat::Plain,
+                ..
+            })
+        ));
+        assert!(matches!(
+            command(&["crawk", "why", "foo", "bar"]),
+            CrawkCommands::Why(WhyArgs {
+                format: WhyOutputFormat::Plain,
+                ..
+            })
+        ));
+        assert!(matches!(
+            command(&["crawk", "check"]),
+            CrawkCommands::Check(CheckArgs {
+                format: CheckOutputFormat::Plain,
+                ..
+            })
+        ));
     }
 }

@@ -87,3 +87,15 @@ fn should_cycles_highlight_warning_plain() {
             .arg("plain")
     );
 }
+
+#[test]
+fn should_cycles_highlight_warning_grouped() {
+    assert_cmd_snapshot!(
+        crawk_cycles()
+            .arg("deps")
+            .arg("--cycles")
+            .arg("highlight")
+            .arg("-f")
+            .arg("grouped")
+    );
+}
