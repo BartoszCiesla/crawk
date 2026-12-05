@@ -26,6 +26,7 @@ crate::cli::UseArgs
 crate::cli::UseOutputFormat
 crate::cli::WhyArgs
 crate::cli::WhyOutputFormat
+crate::cli::overview::*
 crate::cli::overview::generate_after_help
 crate::cli::validation::*
 crate::cli::validation::validate_depth

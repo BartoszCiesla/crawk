@@ -13,6 +13,7 @@ exit_code: 0
 ----- stdout -----
 crate::cli::*
 crate::cli::CrawkArgs
+crate::cli::overview::*
 crate::cli::overview::generate_after_help
 crate::cli::validation::*
 crate::cli::validation::{validate_depth, validate_module_path}

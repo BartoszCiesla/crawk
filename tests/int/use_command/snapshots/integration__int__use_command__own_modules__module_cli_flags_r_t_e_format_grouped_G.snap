@@ -24,6 +24,8 @@ bin@crawk::cli
  - crawk::version::VERSION
 bin@crawk::cli::overview
  - crawk::version
+bin@crawk::cli::overview::tests
+ - crate::cli::overview::generate_after_help
 bin@crawk::cli::tests
  - crate::cli::CheckArgs
  - crate::cli::CheckOutputFormat

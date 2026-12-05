@@ -39,6 +39,7 @@ bin@crawk::cli -> bin@crawk::cli::overview
 bin@crawk::cli -> bin@crawk::cli::validation
 bin@crawk::cli -> version
 bin@crawk::cli::overview -> version
+bin@crawk::cli::overview::tests -> bin@crawk::cli::overview
 bin@crawk::cli::tests -> bin@crawk::cli
 bin@crawk::cli::validation::tests -> bin@crawk::cli::validation
 bin@crawk::format::check_cmd -> bin@crawk::format
