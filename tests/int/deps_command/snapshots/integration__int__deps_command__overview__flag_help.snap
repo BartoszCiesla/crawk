@@ -44,8 +44,8 @@ Options:
   -t, --include-tests
           Include modules defined in `#[cfg(test)]` blocks (excluded by default)
 
-  -d, --depth <DEPTH>
-          Truncate module paths to at most N segments.
+  -d, --depth <N>
+          Truncate module paths to at most N segments
           
           Applied to **both** source and target of every edge. Edges that become
           identical after truncation (including self-loops such as
@@ -55,7 +55,7 @@ Options:
           --depth 2  top-level + one nesting level (e.g. "format::flat")
           (omit)     full granularity — paths taken as-is from source
 
-  -f, --format <FORMAT>
+  -f, --format <FMT>
           Output format
           
           plain   — flat sorted list of edges (default)
@@ -69,7 +69,7 @@ Options:
           
           [default: plain]
 
-      --cycles [<CYCLES>]
+      --cycles [<MODE>]
           Detect and display dependency cycles (strongly connected components)
           
           Reports groups of modules involved in circular dependencies using
@@ -158,7 +158,7 @@ Global options:
   -v, --verbose...
           Increase output verbosity (-v for info, -vv for debug)
 
-  -l, --log-file <LOG_FILE>
+  -l, --log-file <FILE>
           Write logs to specified file (INFO level, or DEBUG with -vv); warnings also go to stderr
 
 ----- stderr -----

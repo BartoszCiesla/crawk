@@ -14,6 +14,6 @@ exit_code: 2
 ----- stdout -----
 
 ----- stderr -----
-error: invalid value 'abc' for '--depth <DEPTH>': 'abc' is not a valid number
+error: invalid value 'abc' for '--depth <N>': 'abc' is not a valid number
 
 For more information, try '--help'.

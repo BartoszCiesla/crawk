@@ -18,14 +18,14 @@ Arguments:
   <TARGET>  Target module being depended on (e.g., "reference" or "discover::module_tree")
 
 Options:
-  -r, --recursive        Recursively include SOURCE's submodules (disabled by default)
-  -t, --include-tests    Include modules defined in `#[cfg(test)]` blocks (excluded by default)
-  -f, --format <FORMAT>  Output format [default: plain] [possible values: plain, grouped]
-  -h, --help             Print help (see more with '--help')
+  -r, --recursive      Recursively include SOURCE's submodules (disabled by default)
+  -t, --include-tests  Include modules defined in `#[cfg(test)]` blocks (excluded by default)
+  -f, --format <FMT>   Output format [default: plain] [possible values: plain, grouped]
+  -h, --help           Print help (see more with '--help')
 
 Global options:
-  -p, --path <PATH>          Specify path to the crate root directory (defaults to current directory)
-  -v, --verbose...           Increase output verbosity (-v for info, -vv for debug)
-  -l, --log-file <LOG_FILE>  Write logs to specified file (INFO level, or DEBUG with -vv); warnings also go to stderr
+  -p, --path <PATH>      Specify path to the crate root directory (defaults to current directory)
+  -v, --verbose...       Increase output verbosity (-v for info, -vv for debug)
+  -l, --log-file <FILE>  Write logs to specified file (INFO level, or DEBUG with -vv); warnings also go to stderr
 
 ----- stderr -----

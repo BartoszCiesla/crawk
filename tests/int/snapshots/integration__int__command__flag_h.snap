@@ -25,9 +25,9 @@ Options:
   -V, --version  Print version
 
 Global options:
-  -p, --path <PATH>          Specify path to the crate root directory (defaults to current directory)
-  -v, --verbose...           Increase output verbosity (-v for info, -vv for debug)
-  -l, --log-file <LOG_FILE>  Write logs to specified file (INFO level, or DEBUG with -vv); warnings also go to stderr
+  -p, --path <PATH>      Specify path to the crate root directory (defaults to current directory)
+  -v, --verbose...       Increase output verbosity (-v for info, -vv for debug)
+  -l, --log-file <FILE>  Write logs to specified file (INFO level, or DEBUG with -vv); warnings also go to stderr
 
 Run 'crawk --help' for full help message.
 Run 'crawk COMMAND --help' for more information on a command.

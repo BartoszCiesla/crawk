@@ -17,20 +17,18 @@ Arguments:
   [MODULE_PATH]  Module path to scope the listing (default: entire crate)
 
 Options:
-  -t, --include-tests    Include modules defined in `#[cfg(test)]` blocks (excluded by default)
-  -d, --depth <DEPTH>    Show only modules at depth ≤ N (inclusive filter, not truncation).
-                         --depth 1: top-level only  (e.g. "parser")
-                         --depth 2: top-level + one nesting level (e.g. "parser", "parser::visitor")
-  -F, --filter <FILTER>  Filter modules by case-sensitive substring match on module path.
-  -s, --source           Show source file paths alongside module names
-  -i, --visibility       Show module visibility (pub, pub(crate), pub(super), …)
-  -T, --targets          Always show the target tag column ([lib], [bin@name], [test@name]).
-  -f, --format <FORMAT>  Output format [default: plain] [possible values: plain, table]
-  -h, --help             Print help (see more with '--help')
+  -t, --include-tests  Include modules defined in `#[cfg(test)]` blocks (excluded by default)
+  -d, --depth <N>      Show only modules at depth ≤ N (inclusive filter, not truncation)
+  -F, --filter <PAT>   Filter modules by case-sensitive substring match on module path
+  -s, --source         Show source file paths alongside module names
+  -i, --visibility     Show module visibility (pub, pub(crate), pub(super), …)
+  -T, --targets        Always show the target tag column ([lib], [bin@name], [test@name])
+  -f, --format <FMT>   Output format [default: plain] [possible values: plain, table]
+  -h, --help           Print help (see more with '--help')
 
 Global options:
-  -p, --path <PATH>          Specify path to the crate root directory (defaults to current directory)
-  -v, --verbose...           Increase output verbosity (-v for info, -vv for debug)
-  -l, --log-file <LOG_FILE>  Write logs to specified file (INFO level, or DEBUG with -vv); warnings also go to stderr
+  -p, --path <PATH>      Specify path to the crate root directory (defaults to current directory)
+  -v, --verbose...       Increase output verbosity (-v for info, -vv for debug)
+  -l, --log-file <FILE>  Write logs to specified file (INFO level, or DEBUG with -vv); warnings also go to stderr
 
 ----- stderr -----

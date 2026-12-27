@@ -58,6 +58,7 @@ pub(crate) struct CrawkOptions {
     #[arg(
         short = 'l',
         long = "log-file",
+        value_name = "FILE",
         global = true,
         help_heading = "Global options"
     )]
@@ -319,7 +320,8 @@ pub(crate) struct UseArgs {
     #[arg(short = 'e', long = "expand", default_value_t = false)]
     pub expand: bool,
 
-    /// Truncate displayed dependency paths to at most N segments.
+    /// Truncate displayed dependency paths to at most N segments
+    ///
     /// Paths with ≤N segments are shown unchanged. After truncation,
     /// duplicates are removed and the result is sorted.
     ///
@@ -330,7 +332,7 @@ pub(crate) struct UseArgs {
     /// e.g., --depth 1: crate::foo::Bar → crate::foo
     ///       --depth 2: crate::foo::Bar → crate::foo::Bar (unchanged)
     #[clap(verbatim_doc_comment)]
-    #[arg(short = 'd', long = "depth", value_parser = validate_depth)]
+    #[arg(short = 'd', long = "depth", value_name = "N", value_parser = validate_depth)]
     pub depth: Option<usize>,
 
     /// Output format
@@ -338,7 +340,7 @@ pub(crate) struct UseArgs {
     /// plain   — flat sorted list (default)
     /// grouped — grouped by source module
     #[clap(verbatim_doc_comment)]
-    #[arg(short = 'f', long = "format", value_enum, default_value_t = UseOutputFormat::Plain)]
+    #[arg(short = 'f', long = "format", value_name = "FMT", value_enum, default_value_t = UseOutputFormat::Plain)]
     pub format: UseOutputFormat,
 
     /// Resolve glob imports (`use crate::foo::*`) to explicit items
@@ -381,22 +383,23 @@ pub(crate) struct ListArgs {
     #[arg(short = 't', long = "include-tests", default_value_t = false)]
     pub include_tests: bool,
 
-    /// Show only modules at depth ≤ N (inclusive filter, not truncation).
+    /// Show only modules at depth ≤ N (inclusive filter, not truncation)
+    ///
     /// --depth 1: top-level only  (e.g. "parser")
     /// --depth 2: top-level + one nesting level (e.g. "parser", "parser::visitor")
     ///
     /// Note: unlike `use --depth`, this removes deeper modules entirely
     /// rather than truncating their paths.
     #[clap(verbatim_doc_comment)]
-    #[arg(short = 'd', long = "depth", value_parser = validate_depth)]
+    #[arg(short = 'd', long = "depth", value_name = "N", value_parser = validate_depth)]
     pub depth: Option<usize>,
 
-    /// Filter modules by case-sensitive substring match on module path.
+    /// Filter modules by case-sensitive substring match on module path
     ///
     /// e.g., --filter parser matches "parser", "parser::visitor"
     ///       --filter Parser  → no results (module names are lowercase)
     #[clap(verbatim_doc_comment)]
-    #[arg(short = 'F', long = "filter")]
+    #[arg(short = 'F', long = "filter", value_name = "PAT")]
     pub filter: Option<String>,
 
     #[clap(flatten)]
@@ -407,7 +410,7 @@ pub(crate) struct ListArgs {
     /// plain — one module per line (default)
     /// table — ASCII table with aligned columns
     #[clap(verbatim_doc_comment)]
-    #[arg(short = 'f', long = "format", value_enum, default_value_t = ListOutputFormat::Plain)]
+    #[arg(short = 'f', long = "format", value_name = "FMT", value_enum, default_value_t = ListOutputFormat::Plain)]
     pub format: ListOutputFormat,
 }
 
@@ -441,7 +444,7 @@ pub(crate) struct DepsArgs {
     #[arg(short = 't', long = "include-tests", default_value_t = false)]
     pub include_tests: bool,
 
-    /// Truncate module paths to at most N segments.
+    /// Truncate module paths to at most N segments
     ///
     /// Applied to **both** source and target of every edge. Edges that become
     /// identical after truncation (including self-loops such as
@@ -451,7 +454,7 @@ pub(crate) struct DepsArgs {
     /// --depth 2  top-level + one nesting level (e.g. "format::flat")
     /// (omit)     full granularity — paths taken as-is from source
     #[clap(verbatim_doc_comment)]
-    #[arg(short = 'd', long = "depth", value_parser = validate_depth)]
+    #[arg(short = 'd', long = "depth", value_name = "N", value_parser = validate_depth)]
     pub depth: Option<usize>,
 
     /// Output format
@@ -460,7 +463,7 @@ pub(crate) struct DepsArgs {
     /// grouped — grouped by source module with fan-out counts
     /// dot     — Graphviz DOT (pipe to `dot -Tsvg -o deps.svg` or `xdot -`)
     #[clap(verbatim_doc_comment)]
-    #[arg(short = 'f', long = "format", value_enum, default_value_t = DepsOutputFormat::Plain)]
+    #[arg(short = 'f', long = "format", value_name = "FMT", value_enum, default_value_t = DepsOutputFormat::Plain)]
     pub format: DepsOutputFormat,
 
     /// Detect and display dependency cycles (strongly connected components)
@@ -490,6 +493,7 @@ pub(crate) struct DepsArgs {
     #[clap(verbatim_doc_comment)]
     #[arg(
         long = "cycles",
+        value_name = "MODE",
         num_args = 0..=1,
         default_missing_value = "detect",
         value_enum,
@@ -597,7 +601,7 @@ pub(crate) struct ListDisplayArgs {
     #[arg(short = 'i', long = "visibility", default_value_t = false)]
     pub show_visibility: bool,
 
-    /// Always show the target tag column ([lib], [bin@name], [test@name]).
+    /// Always show the target tag column ([lib], [bin@name], [test@name])
     ///
     /// By default, the tag is shown only when modules from multiple distinct
     /// targets are present. Use this flag to force the tag in any context —
@@ -646,7 +650,7 @@ pub(crate) struct WhyArgs {
     /// plain   — flat sorted list of references (default)
     /// grouped — grouped by source submodule (useful with -r)
     #[clap(verbatim_doc_comment)]
-    #[arg(short = 'f', long = "format", value_enum, default_value_t = WhyOutputFormat::Plain)]
+    #[arg(short = 'f', long = "format", value_name = "FMT", value_enum, default_value_t = WhyOutputFormat::Plain)]
     pub format: WhyOutputFormat,
 }
 
@@ -678,7 +682,7 @@ pub(crate) struct CheckArgs {
     /// `.crawk.toml` (the plain name wins if both exist). A missing config is an
     /// error (exit 2), not a silent pass.
     #[clap(verbatim_doc_comment)]
-    #[arg(short = 'c', long = "config")]
+    #[arg(short = 'c', long = "config", value_name = "FILE")]
     pub config: Option<PathBuf>,
 
     /// Include modules defined in `#[cfg(test)]` blocks (excluded by default)
@@ -695,7 +699,7 @@ pub(crate) struct CheckArgs {
     ///
     /// plain — one violation per line (default)
     #[clap(verbatim_doc_comment)]
-    #[arg(short = 'f', long = "format", value_enum, default_value_t = CheckOutputFormat::Plain)]
+    #[arg(short = 'f', long = "format", value_name = "FMT", value_enum, default_value_t = CheckOutputFormat::Plain)]
     pub format: CheckOutputFormat,
 }
 
@@ -728,6 +732,53 @@ mod tests {
             .collect();
 
         assert!(reusing.is_empty(), "-V is redefined by: {reusing:?}");
+    }
+
+    /// `-h` prints an argument's whole first paragraph, and `verbatim_doc_comment`
+    /// turns off clap's own removal of the trailing period.
+    #[test]
+    fn should_keep_option_summaries_to_one_line_without_period() {
+        let root = CrawkArgs::command();
+        let offending: Vec<_> = std::iter::once(&root)
+            .chain(root.get_subcommands())
+            .flat_map(|command| {
+                command
+                    .get_arguments()
+                    .map(move |arg| (command.get_name(), arg))
+            })
+            .filter(|(_, arg)| {
+                let summary = arg.get_help().map(ToString::to_string).unwrap_or_default();
+                summary.is_empty() || summary.contains('\n') || summary.ends_with('.')
+            })
+            .map(|(command, arg)| format!("{command} {}", arg.get_id()))
+            .collect();
+
+        assert!(offending.is_empty(), "bad summaries: {offending:?}");
+    }
+
+    /// Without `value_name`, clap prints the field name (`<LOG_FILE>`).
+    #[test_case("log-file", "FILE", 1; "log file")]
+    #[test_case("config", "FILE", 1; "config")]
+    #[test_case("depth", "N", 3; "depth")]
+    #[test_case("filter", "PAT", 1; "filter")]
+    #[test_case("format", "FMT", 5; "format")]
+    #[test_case("cycles", "MODE", 1; "cycles")]
+    fn should_name_option_values_consistently(long: &str, expected: &str, count: usize) {
+        let root = CrawkArgs::command();
+        let names: Vec<_> = std::iter::once(&root)
+            .chain(root.get_subcommands())
+            .flat_map(clap::Command::get_arguments)
+            .filter(|arg| arg.get_long() == Some(long))
+            .map(|arg| {
+                arg.get_value_names()
+                    .unwrap_or_default()
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+
+        assert_eq!(names, vec![vec![expected.to_owned()]; count]);
     }
 
     #[test_case("-i"; "short")]

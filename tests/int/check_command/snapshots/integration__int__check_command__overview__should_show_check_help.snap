@@ -75,7 +75,7 @@ Options:
           `crawk.toml` or `.crawk.toml`. Reports no violations, so --show-apis is
           an error here.
 
-  -c, --config <CONFIG>
+  -c, --config <FILE>
           Path to the rule config file
           
           When omitted, the crate root is searched for `crawk.toml`, then
@@ -88,7 +88,7 @@ Options:
   -a, --show-apis
           Annotate each violation with the API symbols that create the edge
 
-  -f, --format <FORMAT>
+  -f, --format <FMT>
           Output format
           
           plain — one violation per line (default)
@@ -108,7 +108,7 @@ Global options:
   -v, --verbose...
           Increase output verbosity (-v for info, -vv for debug)
 
-  -l, --log-file <LOG_FILE>
+  -l, --log-file <FILE>
           Write logs to specified file (INFO level, or DEBUG with -vv); warnings also go to stderr
 
 ----- stderr -----

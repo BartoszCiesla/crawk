@@ -51,8 +51,9 @@ Options:
           
           e.g., a::{x, y} becomes a::x, a::y
 
-  -d, --depth <DEPTH>
-          Truncate displayed dependency paths to at most N segments.
+  -d, --depth <N>
+          Truncate displayed dependency paths to at most N segments
+          
           Paths with ≤N segments are shown unchanged. After truncation,
           duplicates are removed and the result is sorted.
           
@@ -63,7 +64,7 @@ Options:
           e.g., --depth 1: crate::foo::Bar → crate::foo
                 --depth 2: crate::foo::Bar → crate::foo::Bar (unchanged)
 
-  -f, --format <FORMAT>
+  -f, --format <FMT>
           Output format
           
           plain   — flat sorted list (default)
@@ -98,7 +99,7 @@ Global options:
   -v, --verbose...
           Increase output verbosity (-v for info, -vv for debug)
 
-  -l, --log-file <LOG_FILE>
+  -l, --log-file <FILE>
           Write logs to specified file (INFO level, or DEBUG with -vv); warnings also go to stderr
 
 ----- stderr -----

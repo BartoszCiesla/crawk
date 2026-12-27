@@ -35,16 +35,17 @@ Options:
   -t, --include-tests
           Include modules defined in `#[cfg(test)]` blocks (excluded by default)
 
-  -d, --depth <DEPTH>
-          Show only modules at depth ≤ N (inclusive filter, not truncation).
+  -d, --depth <N>
+          Show only modules at depth ≤ N (inclusive filter, not truncation)
+          
           --depth 1: top-level only  (e.g. "parser")
           --depth 2: top-level + one nesting level (e.g. "parser", "parser::visitor")
           
           Note: unlike `use --depth`, this removes deeper modules entirely
           rather than truncating their paths.
 
-  -F, --filter <FILTER>
-          Filter modules by case-sensitive substring match on module path.
+  -F, --filter <PAT>
+          Filter modules by case-sensitive substring match on module path
           
           e.g., --filter parser matches "parser", "parser::visitor"
                 --filter Parser  → no results (module names are lowercase)
@@ -56,7 +57,7 @@ Options:
           Show module visibility (pub, pub(crate), pub(super), …)
 
   -T, --targets
-          Always show the target tag column ([lib], [bin@name], [test@name]).
+          Always show the target tag column ([lib], [bin@name], [test@name])
           
           By default, the tag is shown only when modules from multiple distinct
           targets are present. Use this flag to force the tag in any context —
@@ -64,7 +65,7 @@ Options:
           
           Useful for scripting when a consistent output format is required.
 
-  -f, --format <FORMAT>
+  -f, --format <FMT>
           Output format
           
           plain — one module per line (default)
@@ -86,7 +87,7 @@ Global options:
   -v, --verbose...
           Increase output verbosity (-v for info, -vv for debug)
 
-  -l, --log-file <LOG_FILE>
+  -l, --log-file <FILE>
           Write logs to specified file (INFO level, or DEBUG with -vv); warnings also go to stderr
 
 ----- stderr -----

@@ -17,19 +17,17 @@ Arguments:
   <MODULE_PATH>  Module path relative to the crate root (e.g., "utils" or "foo::bar::baz")
 
 Options:
-  -r, --recursive        Recursively analyze all submodules (disabled by default)
-  -t, --include-tests    Include modules defined in `#[cfg(test)]` blocks (excluded by default)
-  -e, --expand           Expand grouped imports into individual paths
-  -d, --depth <DEPTH>    Truncate displayed dependency paths to at most N segments.
-                         Paths with ≤N segments are shown unchanged. After truncation,
-                         duplicates are removed and the result is sorted.
-  -f, --format <FORMAT>  Output format [default: plain] [possible values: plain, grouped]
-  -G, --resolve-globs    Resolve glob imports (`use crate::foo::*`) to explicit items
-  -h, --help             Print help (see more with '--help')
+  -r, --recursive      Recursively analyze all submodules (disabled by default)
+  -t, --include-tests  Include modules defined in `#[cfg(test)]` blocks (excluded by default)
+  -e, --expand         Expand grouped imports into individual paths
+  -d, --depth <N>      Truncate displayed dependency paths to at most N segments
+  -f, --format <FMT>   Output format [default: plain] [possible values: plain, grouped]
+  -G, --resolve-globs  Resolve glob imports (`use crate::foo::*`) to explicit items
+  -h, --help           Print help (see more with '--help')
 
 Global options:
-  -p, --path <PATH>          Specify path to the crate root directory (defaults to current directory)
-  -v, --verbose...           Increase output verbosity (-v for info, -vv for debug)
-  -l, --log-file <LOG_FILE>  Write logs to specified file (INFO level, or DEBUG with -vv); warnings also go to stderr
+  -p, --path <PATH>      Specify path to the crate root directory (defaults to current directory)
+  -v, --verbose...       Increase output verbosity (-v for info, -vv for debug)
+  -l, --log-file <FILE>  Write logs to specified file (INFO level, or DEBUG with -vv); warnings also go to stderr
 
 ----- stderr -----
