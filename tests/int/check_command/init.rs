@@ -29,6 +29,28 @@ fn init_writes_config_and_prints_next_steps() {
     assert!(written.contains("name = \"init_fixture\""));
 }
 
+// `--init` reports no violations, so `--show-apis` has nothing to annotate: a
+// usage error, and no config is written.
+#[test]
+fn init_rejects_show_apis() {
+    let dir = temp_bare_crate();
+    let output = crawk()
+        .arg("-p")
+        .arg(dir.path())
+        .args(["check", "--init", "-a"])
+        .output()
+        .expect("run crawk");
+
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(output.stdout, b"");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("'--init' cannot be used with '--show-apis'"),
+        "{stderr}"
+    );
+    assert!(!dir.path().join("crawk.toml").exists());
+}
+
 // The layer group's name is a label for people, so it stays the package name
 // as `Cargo.toml` spells it — not the crate name Rust paths use for the library.
 #[test]

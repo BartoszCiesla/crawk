@@ -72,7 +72,8 @@ Options:
           to order (highest layer first), turns `deny-cycles` on, and freezes the
           loops the crate already has as `allow-cycle` entries — so the cycle rule
           starts green and catches the next one. Refuses to overwrite an existing
-          `crawk.toml` or `.crawk.toml`.
+          `crawk.toml` or `.crawk.toml`. Reports no violations, so --show-apis is
+          an error here.
 
   -c, --config <CONFIG>
           Path to the rule config file

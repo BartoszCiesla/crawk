@@ -72,6 +72,9 @@ Scaffolded <crate root>/crawk.toml.
 exists), it errors with `config already exists; edit it directly or remove it
 first` rather than overwriting your work.
 
+`--init` reports no violations, so combining it with `--show-apis` is a usage
+error (exit 2).
+
 ## `[check]` Schema Reference
 
 The config is a single `[check]` table. All keys are **kebab-case**, and unknown
