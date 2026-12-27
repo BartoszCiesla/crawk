@@ -117,7 +117,8 @@ Options:
           since they naturally have no dependents.
           
           Respects --depth (orphans computed on truncated module paths).
-          The --format and --show-apis flags are ignored.
+          The output is always a plain list: --show-apis and any --format other
+          than plain are errors.
           
           When every module has a dependent, a notice goes to stderr (exit 0).
 

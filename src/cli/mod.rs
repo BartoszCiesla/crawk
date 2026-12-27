@@ -2,9 +2,10 @@ mod overview;
 mod validation;
 
 use anyhow::Context;
-use clap::{ArgAction, Parser, Subcommand, ValueEnum};
+use clap::{ArgAction, CommandFactory as _, Parser, Subcommand, ValueEnum, error::ErrorKind};
 use crawk::version;
 use overview::generate_after_help;
+use std::ffi::OsString;
 use std::path::PathBuf;
 use tracing_subscriber::filter::LevelFilter;
 use validation::{validate_depth, validate_module_path};
@@ -64,6 +65,26 @@ pub(crate) struct CrawkOptions {
 }
 
 impl CrawkArgs {
+    /// Parses the process arguments; a usage error is printed and ends the
+    /// process with clap's exit code (2).
+    pub(crate) fn parse_or_exit() -> Self {
+        Self::try_parse_validated(std::env::args_os()).unwrap_or_else(|e| e.exit())
+    }
+
+    /// [`Parser::try_parse_from`] plus the conflicts clap cannot declare: those
+    /// that depend on an option's value.
+    fn try_parse_validated<I, T>(args: I) -> Result<Self, clap::Error>
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<OsString> + Clone,
+    {
+        let parsed = Self::try_parse_from(args)?;
+        if let CrawkCommands::Deps(ref deps) = parsed.command {
+            deps.reject_orphans_format()?;
+        }
+        Ok(parsed)
+    }
+
     /// Get the crate root directory
     ///
     /// # Errors
@@ -499,11 +520,12 @@ pub(crate) struct DepsArgs {
     /// since they naturally have no dependents.
     ///
     /// Respects --depth (orphans computed on truncated module paths).
-    /// The --format and --show-apis flags are ignored.
+    /// The output is always a plain list: --show-apis and any --format other
+    /// than plain are errors.
     ///
     /// When every module has a dependent, a notice goes to stderr (exit 0).
     #[clap(verbatim_doc_comment)]
-    #[arg(long = "orphans", default_value_t = false, conflicts_with_all = ["cycles", "route"])]
+    #[arg(long = "orphans", default_value_t = false, conflicts_with_all = ["cycles", "route", "show_apis"])]
     pub orphans: bool,
 
     /// Show all shortest dependency paths from SOURCE to TARGET
@@ -539,6 +561,28 @@ pub(crate) struct DepsArgs {
         conflicts_with_all = ["cycles", "orphans", "show_apis"],
     )]
     pub route: Option<Vec<String>>,
+}
+
+impl DepsArgs {
+    /// `--orphans` always prints a plain list, so any other `--format` is a
+    /// usage error, worded like the conflicts clap reports itself.
+    fn reject_orphans_format(&self) -> Result<(), clap::Error> {
+        if !self.orphans || self.format == DepsOutputFormat::Plain {
+            return Ok(());
+        }
+        let value = self.format.to_possible_value();
+        let name = value.as_ref().map_or("", |value| value.get_name());
+        let message = format!("the argument '--orphans' cannot be used with '--format {name}'");
+
+        // Built, so that the usage line reads `crawk deps`, not `deps`.
+        let mut root = CrawkArgs::command();
+        root.build();
+        let error = match root.find_subcommand_mut("deps") {
+            Some(deps) => deps.error(ErrorKind::ArgumentConflict, message),
+            None => root.error(ErrorKind::ArgumentConflict, message),
+        };
+        Err(error)
+    }
 }
 
 #[derive(Parser, Debug, Clone, Default)]
@@ -657,7 +701,6 @@ pub(crate) struct CheckArgs {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clap::CommandFactory as _;
     use std::path::Path;
     use test_case::test_case;
 
@@ -731,6 +774,31 @@ mod tests {
 
         assert_eq!(parsed.options.path.as_deref(), Some(Path::new("after")));
         assert_eq!(parsed.options.verbose, 1);
+    }
+
+    #[test_case(&["--orphans", "-f", "dot"]; "dot")]
+    #[test_case(&["--orphans", "-f", "grouped"]; "grouped")]
+    #[test_case(&["-f", "dot", "--orphans"]; "format first")]
+    #[test_case(&["--orphans", "-a"]; "show apis")]
+    fn should_reject_flags_without_effect_on_orphans(flags: &[&str]) {
+        let error = parse_deps(flags).unwrap_err();
+
+        assert_eq!(error.kind(), ErrorKind::ArgumentConflict);
+        assert_eq!(error.exit_code(), 2);
+    }
+
+    #[test_case(&["--orphans"]; "orphans")]
+    #[test_case(&["--orphans", "-f", "plain"]; "orphans plain")]
+    #[test_case(&["-f", "dot", "-a"]; "graph")]
+    #[test_case(&["--cycles", "-f", "dot", "-a"]; "cycles")]
+    #[test_case(&["--route", "foo", "bar", "-f", "dot"]; "route")]
+    fn should_accept_deps_formats_with_effect(flags: &[&str]) {
+        assert!(parse_deps(flags).is_ok());
+    }
+
+    /// Parses `crawk deps` with the given flags, value-dependent conflicts included.
+    fn parse_deps(flags: &[&str]) -> Result<CrawkArgs, clap::Error> {
+        CrawkArgs::try_parse_validated(["crawk", "deps"].iter().chain(flags))
     }
 
     /// Parses a command line and returns its subcommand.

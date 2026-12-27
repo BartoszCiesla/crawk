@@ -6,7 +6,7 @@ mod format;
 mod logger;
 
 use anyhow::Context as _;
-use clap::{Parser, ValueEnum as _};
+use clap::ValueEnum as _;
 use cli::{
     CheckArgs, CheckOutputFormat, CrawkArgs, CrawkCommands, CyclesMode, DepsArgs, DepsOutputFormat,
     ListArgs, ListOutputFormat, UseArgs, UseOutputFormat, WhyArgs, WhyOutputFormat,
@@ -31,7 +31,7 @@ macro_rules! stderr_line {
 
 fn main() -> anyhow::Result<()> {
     // Parse command-line arguments
-    let command = CrawkArgs::parse();
+    let command = CrawkArgs::parse_or_exit();
 
     // The check command owns a distinct exit-code contract: 0 clean, 1
     // violations, 2 operational error. Every failure on its path — including
