@@ -6,7 +6,7 @@ info:
     - "-p"
     - fixtures/modules
     - list
-    - "-V"
+    - "-i"
     - "-s"
 ---
 success: true

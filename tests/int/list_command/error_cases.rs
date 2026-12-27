@@ -20,3 +20,9 @@ fn should_error_for_invalid_depth_zero() {
 fn should_error_for_invalid_depth_non_numeric() {
     assert_cmd_snapshot!(crawk_modules().arg("list").arg("-d").arg("abc"));
 }
+
+/// `-V` is the version at the root, so `list` must not take it for a listing.
+#[test]
+fn should_reject_former_visibility_short() {
+    assert_cmd_snapshot!(crawk_modules().arg("list").arg("-V"));
+}

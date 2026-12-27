@@ -56,12 +56,12 @@ fn should_list_subtree_with_depth() {
 
 #[test]
 fn should_list_with_visibility() {
-    assert_cmd_snapshot!(crawk_modules().arg("list").arg("-V"));
+    assert_cmd_snapshot!(crawk_modules().arg("list").arg("-i"));
 }
 
 #[test]
 fn should_list_with_visibility_and_source() {
-    assert_cmd_snapshot!(crawk_modules().arg("list").arg("-V").arg("-s"));
+    assert_cmd_snapshot!(crawk_modules().arg("list").arg("-i").arg("-s"));
 }
 
 #[test]
@@ -71,13 +71,13 @@ fn should_list_with_table_format_and_visibility() {
             .arg("list")
             .arg("--format")
             .arg("table")
-            .arg("-V")
+            .arg("-i")
     );
 }
 
 #[test]
 fn should_list_subtree_with_visibility() {
-    assert_cmd_snapshot!(crawk_modules().arg("list").arg("visibility").arg("-V"));
+    assert_cmd_snapshot!(crawk_modules().arg("list").arg("visibility").arg("-i"));
 }
 
 #[test]
@@ -103,5 +103,5 @@ fn should_list_root_in_table_format() {
 
 #[test]
 fn should_list_root_with_visibility() {
-    assert_cmd_snapshot!(crawk_modules().arg("list").arg("lib").arg("-V"));
+    assert_cmd_snapshot!(crawk_modules().arg("list").arg("lib").arg("-i"));
 }

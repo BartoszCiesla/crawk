@@ -52,7 +52,7 @@ Options:
   -s, --source
           Show source file paths alongside module names
 
-  -V, --visibility
+  -i, --visibility
           Show module visibility (pub, pub(crate), pub(super), …)
 
   -T, --targets

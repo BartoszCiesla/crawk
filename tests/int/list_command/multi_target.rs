@@ -56,5 +56,5 @@ fn should_list_multi_target_with_filter() {
 
 #[test]
 fn should_list_multi_target_with_visibility() {
-    assert_cmd_snapshot!(crawk_modules().arg("list").arg("-t").arg("-V"));
+    assert_cmd_snapshot!(crawk_modules().arg("list").arg("-t").arg("-i"));
 }

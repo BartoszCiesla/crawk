@@ -550,7 +550,7 @@ pub(crate) struct ListDisplayArgs {
 
     /// Show module visibility (pub, pub(crate), pub(super), …)
     #[clap(verbatim_doc_comment)]
-    #[arg(short = 'V', long = "visibility", default_value_t = false)]
+    #[arg(short = 'i', long = "visibility", default_value_t = false)]
     pub show_visibility: bool,
 
     /// Always show the target tag column ([lib], [bin@name], [test@name]).
@@ -666,6 +666,39 @@ mod tests {
     #[test]
     fn test_command_definition_is_consistent() {
         CrawkArgs::command().debug_assert();
+    }
+
+    /// `-V` prints the version at the root. clap does not copy it into the
+    /// subcommands, so `debug_assert()` accepts one that gives it another meaning.
+    #[test]
+    fn should_reserve_version_short_for_root() {
+        let root = CrawkArgs::command();
+        let reusing: Vec<_> = root
+            .get_subcommands()
+            .filter(|subcommand| {
+                subcommand
+                    .get_arguments()
+                    .any(|arg| arg.get_short() == Some('V'))
+            })
+            .map(clap::Command::get_name)
+            .collect();
+
+        assert!(reusing.is_empty(), "-V is redefined by: {reusing:?}");
+    }
+
+    #[test_case("-i"; "short")]
+    #[test_case("--visibility"; "long")]
+    fn should_accept_both_visibility_spellings(flag: &str) {
+        assert!(matches!(
+            command(&["crawk", "list", flag]),
+            CrawkCommands::List(ListArgs {
+                display: ListDisplayArgs {
+                    show_visibility: true,
+                    ..
+                },
+                ..
+            })
+        ));
     }
 
     #[test_case(&["use", "foo"]; "use_")]

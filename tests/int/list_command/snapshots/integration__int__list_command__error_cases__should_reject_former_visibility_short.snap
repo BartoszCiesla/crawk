@@ -1,0 +1,22 @@
+---
+source: tests/int/list_command/error_cases.rs
+info:
+  program: crawk
+  args:
+    - "-p"
+    - fixtures/modules
+    - list
+    - "-V"
+---
+success: false
+exit_code: 2
+----- stdout -----
+
+----- stderr -----
+error: unexpected argument '-V' found
+
+  tip: to pass '-V' as a value, use '-- -V'
+
+Usage: crawk list [OPTIONS] [MODULE_PATH]
+
+For more information, try '--help'.

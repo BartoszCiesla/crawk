@@ -8,7 +8,7 @@ info:
     - list
     - "--format"
     - table
-    - "-V"
+    - "-i"
 ---
 success: true
 exit_code: 0
