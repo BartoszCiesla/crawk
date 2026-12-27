@@ -290,3 +290,38 @@ fn should_write_debug_to_log_file_with_vv() {
         "Log file should contain debug or analysis messages"
     );
 }
+
+// ============================================================================
+// Placement after the subcommand
+// ============================================================================
+#[test]
+fn should_log_with_verbosity_after_subcommand() {
+    let output = crawk_modules()
+        .env_remove("RUST_LOG")
+        .args(["use", "file_module", "-v"])
+        .output()
+        .unwrap();
+
+    assert!(output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("INFO"), "got: {stderr}");
+}
+
+#[test]
+fn should_write_to_log_file_given_after_subcommand() {
+    let log_file = LogFile::new("crawk_test_trailing_log.txt");
+
+    let output = crawk_modules()
+        .env_remove("RUST_LOG")
+        .args(["use", "file_module", "-l"])
+        .arg(&log_file.path)
+        .output()
+        .unwrap();
+
+    assert!(output.status.success());
+    let log_content = log_file.read_content().unwrap();
+    assert!(
+        log_content.contains("Analyzing module"),
+        "got: {log_content:?}"
+    );
+}

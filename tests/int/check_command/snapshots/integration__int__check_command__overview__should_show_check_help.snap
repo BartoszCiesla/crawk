@@ -62,8 +62,6 @@ so a module joining the loop is reported again.
 
 `--init` writes that baseline for you, so the rule starts green.
 
-Note: global options (-p, -v, -l) must appear before the subcommand.
-
 Usage: crawk check [OPTIONS]
 
 Options:
@@ -101,5 +99,15 @@ Options:
 
   -h, --help
           Print help (see a summary with '-h')
+
+Global options:
+  -p, --path <PATH>
+          Specify path to the crate root directory (defaults to current directory)
+
+  -v, --verbose...
+          Increase output verbosity (-v for info, -vv for debug)
+
+  -l, --log-file <LOG_FILE>
+          Write logs to specified file (INFO level, or DEBUG with -vv); warnings also go to stderr
 
 ----- stderr -----

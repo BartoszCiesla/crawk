@@ -22,8 +22,6 @@ When SOURCE has no references to TARGET, a notice goes to stderr (exit 0).
 
 Use -r to include SOURCE's submodules in the search.
 
-Note: global options (-p, -v, -l) must appear before the subcommand.
-
 Usage: crawk why [OPTIONS] <SOURCE> <TARGET>
 
 Arguments:
@@ -54,5 +52,15 @@ Options:
 
   -h, --help
           Print help (see a summary with '-h')
+
+Global options:
+  -p, --path <PATH>
+          Specify path to the crate root directory (defaults to current directory)
+
+  -v, --verbose...
+          Increase output verbosity (-v for info, -vv for debug)
+
+  -l, --log-file <LOG_FILE>
+          Write logs to specified file (INFO level, or DEBUG with -vv); warnings also go to stderr
 
 ----- stderr -----

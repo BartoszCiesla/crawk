@@ -617,4 +617,4 @@ crawk check [OPTIONS]
 | `-a, --show-apis`     | Annotate each violation with the API symbols that create the offending edge.                   |
 | `-f, --format <FMT>`  | Output format: `plain` (default) — one violation per line.                                     |
 
-Global options (`-p`, `-v`, `-l`) must appear **before** the `check` subcommand.
+Global options (`-p`, `-v`, `-l`) are accepted before or after the `check` subcommand.

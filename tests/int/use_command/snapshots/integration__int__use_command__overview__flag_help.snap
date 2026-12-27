@@ -33,10 +33,6 @@ prefix (e.g. "crawk::") rather than "crate::".
 When no internal crate dependencies are found, a notice goes to stderr
 (exit 0); stdout is empty, or the module header with --format grouped.
 
-Note: global options (-p, -v, -l) must appear before the subcommand:
-  crawk -p /path/to/crate use parser   ← correct
-  crawk use parser -p /path/to/crate   ← error
-
 Usage: crawk use [OPTIONS] <MODULE_PATH>
 
 Arguments:
@@ -94,5 +90,15 @@ Options:
 
   -h, --help
           Print help (see a summary with '-h')
+
+Global options:
+  -p, --path <PATH>
+          Specify path to the crate root directory (defaults to current directory)
+
+  -v, --verbose...
+          Increase output verbosity (-v for info, -vv for debug)
+
+  -l, --log-file <LOG_FILE>
+          Write logs to specified file (INFO level, or DEBUG with -vv); warnings also go to stderr
 
 ----- stderr -----

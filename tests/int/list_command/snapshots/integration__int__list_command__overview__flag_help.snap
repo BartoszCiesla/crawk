@@ -23,8 +23,6 @@ Target tags are suppressed unless --targets is given.
 
 When no module matches the filters, a notice goes to stderr (exit 0).
 
-Note: global options (-p, -v, -l) must appear before the subcommand.
-
 Usage: crawk list [OPTIONS] [MODULE_PATH]
 
 Arguments:
@@ -80,5 +78,15 @@ Options:
 
   -h, --help
           Print help (see a summary with '-h')
+
+Global options:
+  -p, --path <PATH>
+          Specify path to the crate root directory (defaults to current directory)
+
+  -v, --verbose...
+          Increase output verbosity (-v for info, -vv for debug)
+
+  -l, --log-file <LOG_FILE>
+          Write logs to specified file (INFO level, or DEBUG with -vv); warnings also go to stderr
 
 ----- stderr -----

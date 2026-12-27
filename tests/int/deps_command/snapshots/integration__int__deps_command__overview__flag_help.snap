@@ -38,8 +38,6 @@ Use --format dot to pipe directly into Graphviz:
   crawk deps -f dot | dot -Tsvg -o deps.svg
   crawk deps -d 1 -f dot | xdot -
 
-Note: global options (-p, -v, -l) must appear before the subcommand.
-
 Usage: crawk deps [OPTIONS]
 
 Options:
@@ -151,5 +149,15 @@ Options:
 
   -h, --help
           Print help (see a summary with '-h')
+
+Global options:
+  -p, --path <PATH>
+          Specify path to the crate root directory (defaults to current directory)
+
+  -v, --verbose...
+          Increase output verbosity (-v for info, -vv for debug)
+
+  -l, --log-file <LOG_FILE>
+          Write logs to specified file (INFO level, or DEBUG with -vv); warnings also go to stderr
 
 ----- stderr -----

@@ -31,18 +31,35 @@ pub(crate) struct CrawkArgs {
 }
 
 #[derive(Parser, Debug, Clone)]
-/// Global options shared across all subcommands (path, verbosity, log file).
+/// Global options shared across all subcommands (path, verbosity, log file),
+/// accepted before or after the subcommand.
 pub(crate) struct CrawkOptions {
     /// Specify path to the crate root directory (defaults to current directory)
-    #[arg(short = 'p', long = "path")]
+    #[arg(
+        short = 'p',
+        long = "path",
+        global = true,
+        help_heading = "Global options"
+    )]
     path: Option<PathBuf>,
 
     /// Increase output verbosity (-v for info, -vv for debug)
-    #[arg(short = 'v', long = "verbose", action = ArgAction::Count)]
+    #[arg(
+        short = 'v',
+        long = "verbose",
+        action = ArgAction::Count,
+        global = true,
+        help_heading = "Global options"
+    )]
     verbose: u8,
 
     /// Write logs to specified file (INFO level, or DEBUG with -vv); warnings also go to stderr
-    #[arg(short = 'l', long = "log-file")]
+    #[arg(
+        short = 'l',
+        long = "log-file",
+        global = true,
+        help_heading = "Global options"
+    )]
     log_file: Option<PathBuf>,
 }
 
@@ -121,10 +138,6 @@ pub(crate) enum CrawkCommands {
     ///
     /// When no internal crate dependencies are found, a notice goes to stderr
     /// (exit 0); stdout is empty, or the module header with --format grouped.
-    ///
-    /// Note: global options (-p, -v, -l) must appear before the subcommand:
-    ///   crawk -p /path/to/crate use parser   ← correct
-    ///   crawk use parser -p /path/to/crate   ← error
     #[clap(verbatim_doc_comment, visible_alias = "u")]
     Use(UseArgs),
 
@@ -141,8 +154,6 @@ pub(crate) enum CrawkCommands {
     /// Target tags are suppressed unless --targets is given.
     ///
     /// When no module matches the filters, a notice goes to stderr (exit 0).
-    ///
-    /// Note: global options (-p, -v, -l) must appear before the subcommand.
     #[clap(verbatim_doc_comment, visible_aliases = ["ls", "l"])]
     List(ListArgs),
 
@@ -174,8 +185,6 @@ pub(crate) enum CrawkCommands {
     /// Use --format dot to pipe directly into Graphviz:
     ///   crawk deps -f dot | dot -Tsvg -o deps.svg
     ///   crawk deps -d 1 -f dot | xdot -
-    ///
-    /// Note: global options (-p, -v, -l) must appear before the subcommand.
     #[clap(verbatim_doc_comment, visible_aliases = ["d", "dependencies"])]
     Deps(DepsArgs),
 
@@ -191,8 +200,6 @@ pub(crate) enum CrawkCommands {
     /// When SOURCE has no references to TARGET, a notice goes to stderr (exit 0).
     ///
     /// Use -r to include SOURCE's submodules in the search.
-    ///
-    /// Note: global options (-p, -v, -l) must appear before the subcommand.
     #[clap(verbatim_doc_comment, visible_alias = "w")]
     Why(WhyArgs),
 
@@ -248,8 +255,6 @@ pub(crate) enum CrawkCommands {
     ///   modules = ["alpha", "beta"]
     ///
     /// `--init` writes that baseline for you, so the rule starts green.
-    ///
-    /// Note: global options (-p, -v, -l) must appear before the subcommand.
     // The `order = ["api", ...]` and `to = ["analyzer"]` TOML examples read as
     // intra-doc links to clippy; they are config snippets, and clap renders the
     // doc verbatim so a fenced code block would leak backticks into `--help`.
@@ -652,6 +657,48 @@ pub(crate) struct CheckArgs {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clap::CommandFactory as _;
+    use std::path::Path;
+    use test_case::test_case;
+
+    /// clap copies global options into every subcommand, so a subcommand option
+    /// reusing one of their names breaks parsing; release builds skip the check.
+    #[test]
+    fn test_command_definition_is_consistent() {
+        CrawkArgs::command().debug_assert();
+    }
+
+    #[test_case(&["use", "foo"]; "use_")]
+    #[test_case(&["list"]; "list")]
+    #[test_case(&["deps"]; "deps")]
+    #[test_case(&["why", "foo", "bar"]; "why")]
+    #[test_case(&["check"]; "check")]
+    fn should_accept_global_options_after_subcommand(subcommand: &[&str]) {
+        let args = std::iter::once(&"crawk")
+            .chain(subcommand)
+            .chain(&["-p", "root", "-vv", "-l", "run.log"]);
+        let parsed = CrawkArgs::try_parse_from(args).unwrap();
+
+        assert_eq!(parsed.options.path.as_deref(), Some(Path::new("root")));
+        assert_eq!(parsed.options.verbose, 2);
+        assert_eq!(
+            parsed.log_file().map(PathBuf::as_path),
+            Some(Path::new("run.log"))
+        );
+    }
+
+    /// Given on both sides, the value after the subcommand wins; `-v` counts
+    /// are not added up.
+    #[test]
+    fn should_prefer_global_options_after_subcommand() {
+        let parsed = CrawkArgs::try_parse_from([
+            "crawk", "-p", "before", "-vv", "deps", "-p", "after", "-v",
+        ])
+        .unwrap();
+
+        assert_eq!(parsed.options.path.as_deref(), Some(Path::new("after")));
+        assert_eq!(parsed.options.verbose, 1);
+    }
 
     /// Parses a command line and returns its subcommand.
     fn command(args: &[&str]) -> CrawkCommands {
