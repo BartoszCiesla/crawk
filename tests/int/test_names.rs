@@ -223,7 +223,7 @@ fn deps_path_accepts_test_names() {
     let stdout = crawk_stdout(
         krate.path(),
         0,
-        &["deps", "-t", "--path", "test@cli", "other"],
+        &["deps", "-t", "--route", "test@cli", "other"],
     );
     assert_eq!(stdout, "test@cli -> cli -> other\n");
 }

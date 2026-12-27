@@ -65,7 +65,7 @@ is containment, a `restrict` rule exempts their edges, and a layer listing `lib`
 covers `lib::lib` too.
 
 `check` rules take these names literally. On the command line (`use`, `why`,
-`list`, `deps --path`) a bare path is accepted too:
+`list`, `deps --route`) a bare path is accepted too:
 
 - It reaches a module of the library or of a binary, and with `-t` of an
   integration test, when it names only one: `cli` is `bin@crawk::cli` when no other

@@ -156,11 +156,11 @@ fn handle_deps_command(crate_root: &Path, args: &DepsArgs) -> anyhow::Result<()>
 
     let mut graph_opts = DependencyGraphOptions::default();
     graph_opts.include_tests = args.include_tests;
-    // `--path` resolves SOURCE/TARGET against the full-granularity module set;
+    // `--route` resolves SOURCE/TARGET against the full-granularity module set;
     // for that combination `--depth` is a render-time concern only, applied by
     // `format::paths`. Truncating the graph first would reject valid module
     // paths that survive only in their full form.
-    graph_opts.depth = if args.path.is_some() {
+    graph_opts.depth = if args.route.is_some() {
         None
     } else {
         args.depth
@@ -168,7 +168,7 @@ fn handle_deps_command(crate_root: &Path, args: &DepsArgs) -> anyhow::Result<()>
     graph_opts.show_apis = args.show_apis;
     let graph = analyzer.dependency_graph(&graph_opts)?;
 
-    let output = if let Some(ref pair) = args.path {
+    let output = if let Some(ref pair) = args.route {
         let src = analyzer.resolve_module_name(&pair[0], args.include_tests)?;
         let tgt = analyzer.resolve_module_name(&pair[1], args.include_tests)?;
         render_path_output(&graph, &src, &tgt, args)?
@@ -181,7 +181,7 @@ fn handle_deps_command(crate_root: &Path, args: &DepsArgs) -> anyhow::Result<()>
     };
 
     write_stdout(&output)?;
-    let empty_notice = if args.path.is_some() {
+    let empty_notice = if args.route.is_some() {
         None // render_path_output reports a missing path itself
     } else if args.orphans {
         output.is_empty().then_some("No orphan modules found.")

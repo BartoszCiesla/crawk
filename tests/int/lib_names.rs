@@ -58,7 +58,7 @@ fn module_named_like_the_crate() -> TempDir {
 #[test_case(&["why", "my_crate", "foo"], "crate::foo::Qux\n"; "why source")]
 #[test_case(&["why", "lib::my_crate::inner", "foo"], "crate::foo::Baz\n"; "why child source")]
 #[test_case(&["why", "other", "my_crate::inner"], "crate::my_crate::inner::*\n"; "why target")]
-#[test_case(&["deps", "--path", "other", "my_crate::inner"], "other -> my_crate::inner\n"; "deps path")]
+#[test_case(&["deps", "--route", "other", "my_crate::inner"], "other -> my_crate::inner\n"; "deps path")]
 #[test_case(&["list", "my_crate"], "my_crate\nmy_crate::inner\n"; "list by its name")]
 #[test_case(&["list", "lib::my_crate"], "my_crate\nmy_crate::inner\n"; "list led by lib")]
 fn a_module_named_like_the_crate_is_reachable(args: &[&str], expected: &str) {
@@ -133,7 +133,7 @@ fn inline_module_named_lib() -> TempDir {
 #[test_case(&["why", "other", "lib::lib"], "crate::lib::g\n"; "why target")]
 #[test_case(&["why", "other", "lib"], "crate::Reexported\n"; "why target root")]
 #[test_case(&["why", "other", "lib::lib::inner"], "crate::lib::inner::*\n"; "why child target")]
-#[test_case(&["deps", "--path", "other", "lib::lib::inner"], "other -> lib::lib::inner\n"; "deps path")]
+#[test_case(&["deps", "--route", "other", "lib::lib::inner"], "other -> lib::lib::inner\n"; "deps path")]
 #[test_case(&["list", "lib::lib"], "lib::lib\nlib::lib::inner\nlib::lib::other\n"; "list")]
 #[test_case(
     &["use", "-G", "other"],

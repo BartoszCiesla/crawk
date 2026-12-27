@@ -123,7 +123,7 @@ Options:
           
           When every module has a dependent, a notice goes to stderr (exit 0).
 
-      --path <SOURCE> <TARGET>
+      --route <SOURCE> <TARGET>
           Show all shortest dependency paths from SOURCE to TARGET
           
           Finds every path of minimum hop-count that leads from SOURCE to

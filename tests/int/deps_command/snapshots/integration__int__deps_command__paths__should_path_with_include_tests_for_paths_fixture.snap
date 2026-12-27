@@ -6,7 +6,7 @@ info:
     - "-p"
     - fixtures/paths
     - deps
-    - "--path"
+    - "--route"
     - lib
     - leaf
     - "-t"

@@ -467,7 +467,7 @@ pub(crate) struct DepsArgs {
         num_args = 0..=1,
         default_missing_value = "detect",
         value_enum,
-        conflicts_with = "path",
+        conflicts_with = "route",
     )]
     pub cycles: Option<CyclesMode>,
 
@@ -483,7 +483,7 @@ pub(crate) struct DepsArgs {
         short = 'a',
         long = "show-apis",
         default_value_t = false,
-        conflicts_with = "path"
+        conflicts_with = "route"
     )]
     pub show_apis: bool,
 
@@ -498,7 +498,7 @@ pub(crate) struct DepsArgs {
     ///
     /// When every module has a dependent, a notice goes to stderr (exit 0).
     #[clap(verbatim_doc_comment)]
-    #[arg(long = "orphans", default_value_t = false, conflicts_with_all = ["cycles", "path"])]
+    #[arg(long = "orphans", default_value_t = false, conflicts_with_all = ["cycles", "route"])]
     pub orphans: bool,
 
     /// Show all shortest dependency paths from SOURCE to TARGET
@@ -527,13 +527,13 @@ pub(crate) struct DepsArgs {
     /// when no dependency path exists between the two modules.
     #[clap(verbatim_doc_comment)]
     #[arg(
-        long = "path",
+        long = "route",
         num_args = 2,
         value_names = ["SOURCE", "TARGET"],
         value_parser = validate_module_path,
         conflicts_with_all = ["cycles", "orphans", "show_apis"],
     )]
-    pub path: Option<Vec<String>>,
+    pub route: Option<Vec<String>>,
 }
 
 #[derive(Parser, Debug, Clone, Default)]

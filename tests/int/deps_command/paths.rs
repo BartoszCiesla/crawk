@@ -17,7 +17,7 @@ fn should_path_direct_edge_for_paths_fixture() {
     assert_cmd_snapshot!(
         crawk_paths()
             .arg("deps")
-            .arg("--path")
+            .arg("--route")
             .arg("a")
             .arg("leaf_via_a")
     );
@@ -25,7 +25,13 @@ fn should_path_direct_edge_for_paths_fixture() {
 
 #[test]
 fn should_path_transitive_for_paths_fixture() {
-    assert_cmd_snapshot!(crawk_paths().arg("deps").arg("--path").arg("a").arg("deep"));
+    assert_cmd_snapshot!(
+        crawk_paths()
+            .arg("deps")
+            .arg("--route")
+            .arg("a")
+            .arg("deep")
+    );
 }
 
 #[test]
@@ -33,7 +39,7 @@ fn should_path_length_3_multiple_paths_for_paths_fixture() {
     assert_cmd_snapshot!(
         crawk_paths()
             .arg("deps")
-            .arg("--path")
+            .arg("--route")
             .arg("lib")
             .arg("deep")
     );
@@ -44,7 +50,7 @@ fn should_path_multiple_shortest_diamond_for_paths_fixture() {
     assert_cmd_snapshot!(
         crawk_paths()
             .arg("deps")
-            .arg("--path")
+            .arg("--route")
             .arg("lib")
             .arg("leaf")
     );
@@ -52,12 +58,18 @@ fn should_path_multiple_shortest_diamond_for_paths_fixture() {
 
 #[test]
 fn should_path_no_path_for_paths_fixture() {
-    assert_cmd_snapshot!(crawk_paths().arg("deps").arg("--path").arg("leaf").arg("a"));
+    assert_cmd_snapshot!(
+        crawk_paths()
+            .arg("deps")
+            .arg("--route")
+            .arg("leaf")
+            .arg("a")
+    );
 }
 
 #[test]
 fn should_path_source_equals_target() {
-    assert_cmd_snapshot!(crawk_paths().arg("deps").arg("--path").arg("a").arg("a"));
+    assert_cmd_snapshot!(crawk_paths().arg("deps").arg("--route").arg("a").arg("a"));
 }
 
 #[test]
@@ -66,7 +78,7 @@ fn should_path_error_unknown_source_for_paths_fixture() {
         filters => backtrace_filters(),
     }, {
         assert_cmd_snapshot!(
-            crawk_paths().arg("deps").arg("--path").arg("nonexistent").arg("leaf")
+            crawk_paths().arg("deps").arg("--route").arg("nonexistent").arg("leaf")
         );
     });
 }
@@ -77,7 +89,7 @@ fn should_path_error_unknown_target_for_paths_fixture() {
         filters => backtrace_filters(),
     }, {
         assert_cmd_snapshot!(
-            crawk_paths().arg("deps").arg("--path").arg("lib").arg("nonexistent")
+            crawk_paths().arg("deps").arg("--route").arg("lib").arg("nonexistent")
         );
     });
 }
@@ -87,7 +99,7 @@ fn should_path_depth_1_dedup_for_paths_fixture() {
     assert_cmd_snapshot!(
         crawk_paths()
             .arg("deps")
-            .arg("--path")
+            .arg("--route")
             .arg("lib")
             .arg("leaf")
             .arg("-d")
@@ -103,7 +115,7 @@ fn should_path_depth_1_with_nested_modules_for_modules_fixture() {
     assert_cmd_snapshot!(
         crawk_modules()
             .arg("deps")
-            .arg("--path")
+            .arg("--route")
             .arg("bin@modules-cli")
             .arg("nesting::level1::level2::level3")
             .arg("-d")
@@ -116,7 +128,7 @@ fn should_path_depth_1_dot_truncates_edges_for_modules_fixture() {
     assert_cmd_snapshot!(
         crawk_modules()
             .arg("deps")
-            .arg("--path")
+            .arg("--route")
             .arg("bin@modules-cli")
             .arg("nesting::level1::level2::level3")
             .arg("-d")
@@ -135,7 +147,7 @@ fn should_path_format_for_paths_fixture(format: &str, source: &str, target: &str
         snapshot,
         crawk_paths()
             .arg("deps")
-            .arg("--path")
+            .arg("--route")
             .arg(source)
             .arg(target)
             .arg("-f")
@@ -144,7 +156,7 @@ fn should_path_format_for_paths_fixture(format: &str, source: &str, target: &str
 }
 
 // ============================================================================
-// Conflict errors — --path cannot combine with --cycles / --orphans / -a
+// Conflict errors — --route cannot combine with --cycles / --orphans / -a
 // ============================================================================
 
 #[test]
@@ -152,7 +164,7 @@ fn should_error_path_with_cycles() {
     assert_cmd_snapshot!(
         crawk_cycles()
             .arg("deps")
-            .arg("--path")
+            .arg("--route")
             .arg("alpha")
             .arg("beta")
             .arg("--cycles")
@@ -164,7 +176,7 @@ fn should_error_path_with_orphans() {
     assert_cmd_snapshot!(
         crawk_cycles()
             .arg("deps")
-            .arg("--path")
+            .arg("--route")
             .arg("alpha")
             .arg("beta")
             .arg("--orphans")
@@ -176,7 +188,7 @@ fn should_error_path_with_show_apis() {
     assert_cmd_snapshot!(
         crawk_cycles()
             .arg("deps")
-            .arg("--path")
+            .arg("--route")
             .arg("alpha")
             .arg("beta")
             .arg("-a")
@@ -192,9 +204,35 @@ fn should_path_with_include_tests_for_paths_fixture() {
     assert_cmd_snapshot!(
         crawk_paths()
             .arg("deps")
-            .arg("--path")
+            .arg("--route")
             .arg("lib")
             .arg("leaf")
             .arg("-t")
     );
+}
+
+// ============================================================================
+// Flag name — `--path` is the crate root everywhere, never the route
+// ============================================================================
+
+#[test]
+fn should_deps_not_redefine_global_path() {
+    let output = crawk_paths().args(["deps", "--help"]).output().unwrap();
+    let help = String::from_utf8(output.stdout).unwrap();
+
+    assert!(help.contains("--route <SOURCE> <TARGET>"), "{help}");
+    assert!(!help.contains("--path <SOURCE> <TARGET>"), "{help}");
+}
+
+// The error text is clap's and not pinned; what matters is that the former
+// spelling fails instead of printing some other graph.
+#[test]
+fn should_reject_former_path_flag() {
+    let output = crawk_paths()
+        .args(["deps", "--path", "a", "leaf"])
+        .output()
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), "");
 }

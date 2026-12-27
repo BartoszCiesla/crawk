@@ -6,7 +6,7 @@ info:
     - "-p"
     - fixtures/cycles
     - deps
-    - "--path"
+    - "--route"
     - alpha
     - beta
     - "--orphans"
@@ -16,8 +16,8 @@ exit_code: 2
 ----- stdout -----
 
 ----- stderr -----
-error: the argument '--path <SOURCE> <TARGET>' cannot be used with '--orphans'
+error: the argument '--route <SOURCE> <TARGET>' cannot be used with '--orphans'
 
-Usage: crawk deps --path <SOURCE> <TARGET>
+Usage: crawk deps --route <SOURCE> <TARGET>
 
 For more information, try '--help'.

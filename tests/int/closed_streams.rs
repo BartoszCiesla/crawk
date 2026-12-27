@@ -58,7 +58,7 @@ fn closed_stdout_keeps_the_exit_code(root: &str, args: &[&str], code: i32) {
 }
 
 #[test_case("fixtures/check", &["deps", "--cycles"], 0 ; "no cycles notice")]
-#[test_case("fixtures/paths", &["deps", "--path", "leaf", "a"], 0 ; "no path notice")]
+#[test_case("fixtures/paths", &["deps", "--route", "leaf", "a"], 0 ; "no path notice")]
 #[test_case("fixtures/modules", &["check", "-c", "missing.toml"], 2 ; "check error")]
 fn closed_stderr_keeps_the_exit_code(root: &str, args: &[&str], code: i32) {
     let normal = crawk_on(root, args).output().unwrap();

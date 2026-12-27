@@ -6,7 +6,7 @@ info:
     - "-p"
     - fixtures/modules
     - deps
-    - "--path"
+    - "--route"
     - bin@modules-cli
     - "nesting::level1::level2::level3"
     - "-d"

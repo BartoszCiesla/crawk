@@ -295,7 +295,7 @@ fn deps_dot_quotes_binary_nodes() {
 fn deps_path_accepts_binary_names() {
     let krate = stem_collision();
     assert_eq!(
-        crawk_stdout(krate.path(), 0, &["deps", "--path", "bin@my-tool", "foo"]),
+        crawk_stdout(krate.path(), 0, &["deps", "--route", "bin@my-tool", "foo"]),
         "bin@my-tool -> foo\n",
     );
 }
@@ -341,7 +341,7 @@ fn why_takes_bare_unique_paths_on_both_sides() {
 #[test_case(&["list", "shared"]; "list")]
 #[test_case(&["why", "shared", "a"]; "why source")]
 #[test_case(&["why", "bin@a", "shared"]; "why target")]
-#[test_case(&["deps", "--path", "shared", "a"]; "deps path")]
+#[test_case(&["deps", "--route", "shared", "a"]; "deps path")]
 fn a_bare_name_of_several_modules_lists_them(args: &[&str]) {
     let krate = two_directory_binaries();
     let stderr = crawk_failure(krate.path(), 1, args);
