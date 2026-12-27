@@ -19,7 +19,7 @@
         overlays = [ rust-overlay.overlays.default ];
       };
 
-      # Toolchain from rust-toolchain.toml (Rust 1.95.0)
+      # Toolchain from rust-toolchain.toml
       rustToolchain = pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
 
       # Dev toolchain with extras
