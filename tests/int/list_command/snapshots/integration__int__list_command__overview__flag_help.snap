@@ -54,7 +54,7 @@ Options:
           Show source file paths alongside module names
 
   -i, --visibility
-          Show module visibility (pub, pub(crate), pub(super), …)
+          Show module visibility (pub, pub(crate), …; private if none)
 
   -T, --targets
           Always show the target tag column ([lib], [bin@name], [test@name])

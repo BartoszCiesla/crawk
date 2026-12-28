@@ -59,6 +59,24 @@ fn should_list_with_visibility() {
     assert_cmd_snapshot!(crawk_modules().arg("list").arg("-i"));
 }
 
+// A private module used to get an empty visibility cell, so its line ended in
+// the padding of the module column.
+#[test_case(&["-i"]; "visibility")]
+#[test_case(&["-i", "-T"]; "visibility and targets")]
+#[test_case(&["-i", "-s"]; "visibility and source")]
+fn should_list_visibility_without_trailing_whitespace(flags: &[&str]) {
+    let output = crawk_modules()
+        .arg("list")
+        .args(flags)
+        .output()
+        .expect("run crawk list");
+    let stdout = String::from_utf8(output.stdout).expect("utf8 stdout");
+
+    assert!(stdout.contains("  private"), "{stdout}");
+    let padded: Vec<_> = stdout.lines().filter(|l| l.ends_with(' ')).collect();
+    assert!(padded.is_empty(), "{padded:?}");
+}
+
 #[test]
 fn should_list_with_visibility_and_source() {
     assert_cmd_snapshot!(crawk_modules().arg("list").arg("-i").arg("-s"));

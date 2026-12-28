@@ -15,7 +15,7 @@ exit_code: 0
 [lib]             advanced_globs                          pub                        src/advanced_globs.rs
 [lib]             advanced_globs::aliased_module          pub                        src/advanced_globs.rs
 [lib]             advanced_globs::enum_variants           pub                        src/advanced_globs.rs
-[lib]             advanced_globs::internal                                           src/advanced_globs.rs
+[lib]             advanced_globs::internal                private                    src/advanced_globs.rs
 [lib]             advanced_globs::layer1                  pub                        src/advanced_globs.rs
 [lib]             advanced_globs::layer1::layer2          pub                        src/advanced_globs.rs
 [lib]             advanced_globs::layer1::layer2::layer3  pub                        src/advanced_globs.rs
@@ -74,7 +74,7 @@ exit_code: 0
 [lib]             inline_modules::nested::deep            pub                        src/inline_modules.rs
 [lib]             inline_modules::outer                   pub                        src/inline_modules.rs
 [lib]             inline_modules::outer::file_child       pub                        src/inline_modules/outer/file_child.rs
-[lib]             inline_modules::private_inline                                     src/inline_modules.rs
+[lib]             inline_modules::private_inline          private                    src/inline_modules.rs
 [lib]             item_visibility                         pub                        src/item_visibility.rs
 [lib]             lib                                     pub                        src/lib.rs
 [lib]             mixed                                   pub                        src/mixed/mod.rs
@@ -86,18 +86,18 @@ exit_code: 0
 [lib]             nesting::level1::level2::level3         pub                        src/nesting/level1/level2/level3.rs
 [lib]             no_pub_items                            pub                        src/no_pub_items.rs
 [lib]             reexports                               pub                        src/reexports/mod.rs
-[lib]             reexports::internal                                                src/reexports/internal.rs
-[lib]             reexports::types                                                   src/reexports/types.rs
+[lib]             reexports::internal                     private                    src/reexports/internal.rs
+[lib]             reexports::types                        private                    src/reexports/types.rs
 [lib]             uses_empty_glob                         pub                        src/uses_empty_glob.rs
 [lib]             visibility                              pub                        src/visibility/mod.rs
 [lib]             visibility::inner                       pub(crate)                 src/visibility/inner.rs
-[lib]             visibility::private_mod                                            src/visibility/private_mod.rs
+[lib]             visibility::private_mod                 private                    src/visibility/private_mod.rs
 [lib]             visibility::pub_crate_mod               pub(crate)                 src/visibility/pub_crate_mod.rs
 [lib]             visibility::pub_mod                     pub                        src/visibility/pub_mod.rs
 [lib]             visibility::pub_super_mod               pub(super)                 src/visibility/pub_super_mod.rs
 [lib]             visibility::restricted_mod              pub(in crate::visibility)  src/visibility/mod.rs
 [bin@modules]     bin@modules                             pub                        src/main.rs
 [bin@modules-cli] bin@modules-cli                         pub                        src/app.rs
-[bin@modules-cli] bin@modules-cli::app_only                                          src/app.rs
+[bin@modules-cli] bin@modules-cli::app_only               private                    src/app.rs
 
 ----- stderr -----

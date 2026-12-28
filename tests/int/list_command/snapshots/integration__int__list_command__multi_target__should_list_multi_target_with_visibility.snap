@@ -15,7 +15,7 @@ exit_code: 0
 [lib]              advanced_globs                          pub
 [lib]              advanced_globs::aliased_module          pub
 [lib]              advanced_globs::enum_variants           pub
-[lib]              advanced_globs::internal                
+[lib]              advanced_globs::internal                private
 [lib]              advanced_globs::layer1                  pub
 [lib]              advanced_globs::layer1::layer2          pub
 [lib]              advanced_globs::layer1::layer2::layer3  pub
@@ -74,7 +74,7 @@ exit_code: 0
 [lib]              inline_modules::nested::deep            pub
 [lib]              inline_modules::outer                   pub
 [lib]              inline_modules::outer::file_child       pub
-[lib]              inline_modules::private_inline          
+[lib]              inline_modules::private_inline          private
 [lib]              item_visibility                         pub
 [lib]              lib                                     pub
 [lib]              mixed                                   pub
@@ -86,22 +86,22 @@ exit_code: 0
 [lib]              nesting::level1::level2::level3         pub
 [lib]              no_pub_items                            pub
 [lib]              reexports                               pub
-[lib]              reexports::internal                     
-[lib]              reexports::types                        
-[lib]              tests                                   
+[lib]              reexports::internal                     private
+[lib]              reexports::types                        private
+[lib]              tests                                   private
 [lib]              uses_empty_glob                         pub
 [lib]              visibility                              pub
 [lib]              visibility::inner                       pub(crate)
-[lib]              visibility::private_mod                 
+[lib]              visibility::private_mod                 private
 [lib]              visibility::pub_crate_mod               pub(crate)
 [lib]              visibility::pub_mod                     pub
 [lib]              visibility::pub_super_mod               pub(super)
 [lib]              visibility::restricted_mod              pub(in crate::visibility)
 [bin@modules]      bin@modules                             pub
 [bin@modules-cli]  bin@modules-cli                         pub
-[bin@modules-cli]  bin@modules-cli::app_only               
+[bin@modules-cli]  bin@modules-cli::app_only               private
 [test@helpers]     test@helpers                            pub
 [test@integration] test@integration                        pub
-[test@integration] test@integration::helpers               
+[test@integration] test@integration::helpers               private
 
 ----- stderr -----

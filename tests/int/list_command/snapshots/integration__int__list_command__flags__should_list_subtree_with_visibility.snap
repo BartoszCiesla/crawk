@@ -14,7 +14,7 @@ exit_code: 0
 ----- stdout -----
 visibility                  pub
 visibility::inner           pub(crate)
-visibility::private_mod     
+visibility::private_mod     private
 visibility::pub_crate_mod   pub(crate)
 visibility::pub_mod         pub
 visibility::pub_super_mod   pub(super)

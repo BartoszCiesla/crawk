@@ -15,7 +15,7 @@ exit_code: 0
 advanced_globs                          pub
 advanced_globs::aliased_module          pub
 advanced_globs::enum_variants           pub
-advanced_globs::internal                
+advanced_globs::internal                private
 advanced_globs::layer1                  pub
 advanced_globs::layer1::layer2          pub
 advanced_globs::layer1::layer2::layer3  pub
@@ -74,7 +74,7 @@ inline_modules::nested                  pub
 inline_modules::nested::deep            pub
 inline_modules::outer                   pub
 inline_modules::outer::file_child       pub
-inline_modules::private_inline          
+inline_modules::private_inline          private
 item_visibility                         pub
 lib                                     pub
 mixed                                   pub
@@ -86,12 +86,12 @@ nesting::level1::level2                 pub
 nesting::level1::level2::level3         pub
 no_pub_items                            pub
 reexports                               pub
-reexports::internal                     
-reexports::types                        
+reexports::internal                     private
+reexports::types                        private
 uses_empty_glob                         pub
 visibility                              pub
 visibility::inner                       pub(crate)
-visibility::private_mod                 
+visibility::private_mod                 private
 visibility::pub_crate_mod               pub(crate)
 visibility::pub_mod                     pub
 visibility::pub_super_mod               pub(super)

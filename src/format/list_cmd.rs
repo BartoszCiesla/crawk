@@ -3,7 +3,7 @@ use std::path::Path;
 
 use comfy_table::presets::ASCII_FULL;
 use comfy_table::{ContentArrangement, Table};
-use crawk::ModuleInfo;
+use crawk::{ModuleInfo, ModuleVisibility};
 
 /// Display options controlling which columns appear in the list output.
 pub(crate) struct ListDisplayOptions {
@@ -48,7 +48,7 @@ pub(crate) fn render_list_plain(
     let vis_width = if opts.show_visibility && (opts.show_source || opts.multi_target) {
         modules
             .iter()
-            .map(|m| m.visibility().to_string().len())
+            .map(|m| format_visibility(m).len())
             .max()
             .unwrap_or(0)
     } else {
@@ -58,7 +58,7 @@ pub(crate) fn render_list_plain(
     let mut output = String::new();
     for module in modules {
         let path = module.path();
-        let vis = module.visibility().to_string();
+        let vis = format_visibility(module);
 
         if opts.multi_target {
             let tag = format_target_tag(module);
@@ -122,7 +122,7 @@ pub(crate) fn render_list_table(
         }
         row.push(module.path().to_owned());
         if opts.show_visibility {
-            row.push(module.visibility().to_string());
+            row.push(format_visibility(module));
         }
         if opts.show_source {
             row.push(make_relative(module.source(), crate_root));
@@ -136,6 +136,15 @@ pub(crate) fn render_list_table(
 /// Format the target tag for plain output, e.g. `[lib]`, `[bin@crawk]`.
 fn format_target_tag(module: &ModuleInfo) -> String {
     format!("[{}]", module.target())
+}
+
+/// Visibility cell; a private module gets a word, as an empty cell would read
+/// as missing data and leave trailing blanks in plain output.
+fn format_visibility(module: &ModuleInfo) -> String {
+    match module.visibility() {
+        ModuleVisibility::Inherited => "private".to_owned(),
+        declared => declared.to_string(),
+    }
 }
 
 fn make_relative(source: &Path, crate_root: &Path) -> String {

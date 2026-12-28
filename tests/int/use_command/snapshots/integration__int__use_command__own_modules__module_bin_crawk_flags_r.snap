@@ -38,7 +38,6 @@ crate::logger::configure_tracing
 crawk::AnnotatedEdges
 crawk::CheckReport
 crawk::Edge
-crawk::ModuleInfo
 crawk::ModuleInfo::target
 crawk::TypeReference
 crawk::version
@@ -48,5 +47,6 @@ crawk::version::VERSION
 crawk::{AnalysisOptions, Analyzer, AnnotatedEdges, CheckOptions, DependencyGraph, DependencyGraphOptions, version}
 crawk::{AnalysisResult, TypeReference}
 crawk::{AnnotatedEdges, Cycle}
+crawk::{ModuleInfo, ModuleVisibility}
 
 ----- stderr -----

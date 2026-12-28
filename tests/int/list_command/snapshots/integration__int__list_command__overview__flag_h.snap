@@ -21,7 +21,7 @@ Options:
   -d, --depth <N>      Show only modules at depth ≤ N (inclusive filter, not truncation)
   -F, --filter <PAT>   Filter modules by case-sensitive substring match on module path
   -s, --source         Show source file paths alongside module names
-  -i, --visibility     Show module visibility (pub, pub(crate), pub(super), …)
+  -i, --visibility     Show module visibility (pub, pub(crate), …; private if none)
   -T, --targets        Always show the target tag column ([lib], [bin@name], [test@name])
   -f, --format <FMT>   Output format [default: plain] [possible values: plain, table]
   -h, --help           Print help (see more with '--help')

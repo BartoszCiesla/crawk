@@ -596,7 +596,7 @@ pub(crate) struct ListDisplayArgs {
     #[arg(short = 's', long = "source", default_value_t = false)]
     pub show_source: bool,
 
-    /// Show module visibility (pub, pub(crate), pub(super), …)
+    /// Show module visibility (pub, pub(crate), …; private if none)
     #[clap(verbatim_doc_comment)]
     #[arg(short = 'i', long = "visibility", default_value_t = false)]
     pub show_visibility: bool,
