@@ -317,7 +317,8 @@ fn handle_list_command(crate_root: &Path, args: &ListArgs) -> anyhow::Result<()>
     }
 
     if modules.is_empty() {
-        // Roots always survive `--depth`, so only `--filter` can empty the list.
+        // Without `--filter`, only a MODULE_PATH deeper than `--depth` empties the
+        // list: target roots always survive the depth filter.
         match args.filter {
             Some(ref filter) => stderr_line!("No modules match '{filter}'."),
             None => stderr_line!("No modules found."),

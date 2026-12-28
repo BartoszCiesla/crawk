@@ -383,13 +383,14 @@ pub(crate) struct ListArgs {
     #[arg(short = 't', long = "include-tests", default_value_t = false)]
     pub include_tests: bool,
 
-    /// Show only modules at depth ≤ N (inclusive filter, not truncation)
+    /// Limit the listing to modules of at most N path segments
     ///
     /// --depth 1: top-level only  (e.g. "parser")
     /// --depth 2: top-level + one nesting level (e.g. "parser", "parser::visitor")
     ///
-    /// Note: unlike `use --depth`, this removes deeper modules entirely
-    /// rather than truncating their paths.
+    /// Deeper modules are left out; `use` and `deps` truncate paths instead.
+    /// Segments count from the crate root, not from MODULE_PATH, so a
+    /// MODULE_PATH of more than N segments lists nothing.
     #[clap(verbatim_doc_comment)]
     #[arg(short = 'd', long = "depth", value_name = "N", value_parser = validate_depth)]
     pub depth: Option<usize>,

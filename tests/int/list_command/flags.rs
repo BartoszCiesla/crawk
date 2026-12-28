@@ -54,6 +54,18 @@ fn should_list_subtree_with_depth() {
     );
 }
 
+/// Depth counts from the crate root, not from the listed module.
+#[test]
+fn should_list_nothing_for_module_below_depth() {
+    assert_cmd_snapshot!(
+        crawk_modules()
+            .arg("list")
+            .arg("nesting::level1")
+            .arg("-d")
+            .arg("1")
+    );
+}
+
 #[test]
 fn should_list_with_visibility() {
     assert_cmd_snapshot!(crawk_modules().arg("list").arg("-i"));
