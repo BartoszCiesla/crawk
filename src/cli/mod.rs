@@ -207,7 +207,7 @@ pub(crate) enum CrawkCommands {
     /// Use --format dot to pipe directly into Graphviz:
     ///   crawk deps -f dot | dot -Tsvg -o deps.svg
     ///   crawk deps -d 1 -f dot | xdot -
-    #[clap(verbatim_doc_comment, visible_aliases = ["d", "dependencies"])]
+    #[clap(verbatim_doc_comment, visible_alias = "d")]
     Deps(DepsArgs),
 
     /// Explain why a module depends on another module
@@ -734,6 +734,28 @@ mod tests {
             .collect();
 
         assert!(reusing.is_empty(), "-V is redefined by: {reusing:?}");
+    }
+
+    /// One letter per command; `ls` for `list` is the only extra, a shell habit.
+    /// Hidden aliases count too.
+    #[test]
+    fn should_alias_each_command_by_its_first_letter() {
+        let root = CrawkArgs::command();
+        let offending: Vec<_> = root
+            .get_subcommands()
+            .map(|command| {
+                let aliases: Vec<_> = command
+                    .get_all_aliases()
+                    .filter(|alias| (command.get_name(), *alias) != ("list", "ls"))
+                    .collect();
+                (command.get_name(), aliases)
+            })
+            .filter(|(name, aliases)| {
+                !matches!(aliases.as_slice(), [alias] if alias.len() == 1 && name.starts_with(alias))
+            })
+            .collect();
+
+        assert!(offending.is_empty(), "bad aliases: {offending:?}");
     }
 
     /// `-h` prints an argument's whole first paragraph, and `verbatim_doc_comment`

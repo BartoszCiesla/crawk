@@ -1,0 +1,17 @@
+---
+source: tests/int/deps_command/error_cases.rs
+info:
+  program: crawk
+  args:
+    - dependencies
+---
+success: false
+exit_code: 2
+----- stdout -----
+
+----- stderr -----
+error: unrecognized subcommand 'dependencies'
+
+Usage: crawk [OPTIONS] <COMMAND>
+
+For more information, try '--help'.
