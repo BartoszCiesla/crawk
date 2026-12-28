@@ -67,6 +67,9 @@ Scaffolded <crate root>/crawk.toml.
 
 (The `Froze …` line appears only when there was something to freeze.)
 
+With `--config <FILE>`, the scaffold is written to that path instead (a relative
+path is resolved against the current directory, not the crate root).
+
 `--init` refuses to clobber an existing config: if a `crawk.toml` or
 `.crawk.toml` is already present (or, with `--config`, the explicit target
 exists), it errors with `config already exists; edit it directly or remove it
@@ -614,7 +617,7 @@ crawk check [OPTIONS]
 
 | Flag                  | Description                                                                                    |
 |-----------------------|------------------------------------------------------------------------------------------------|
-| `--init`              | Scaffold a starter `crawk.toml` — layer skeleton plus a cycle baseline — then exit (refuses to overwrite). |
+| `--init`              | Scaffold a starter `crawk.toml` — layer skeleton plus a cycle baseline — then exit (refuses to overwrite). With `--config`, written to that path instead. |
 | `-c, --config <FILE>` | Rule config path. When omitted, search the crate root for `crawk.toml`, then `.crawk.toml`.    |
 | `-t, --include-tests` | Include `#[cfg(test)]` modules and test targets in the dependency graph (excluded by default). |
 | `-a, --show-apis`     | Annotate each violation with the API symbols that create the offending edge.                   |

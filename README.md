@@ -106,8 +106,8 @@ crawk deps --show-apis
 # Find all shortest dependency paths between two modules:
 crawk deps --route parser visitor
 
-# Analyze a crate at a custom path:
-crawk -p /path/to/my-crate deps --cycles highlight
+# Highlight cycles in the full graph of a crate at a custom path (dot only):
+crawk -p /path/to/my-crate deps --cycles highlight --format dot
 ```
 
 #### Dependency explanation - `why` subcommand

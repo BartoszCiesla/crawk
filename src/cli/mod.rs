@@ -670,8 +670,9 @@ pub(crate) struct CheckArgs {
     /// to order (highest layer first), turns `deny-cycles` on, and freezes the
     /// loops the crate already has as `allow-cycle` entries — so the cycle rule
     /// starts green and catches the next one. Refuses to overwrite an existing
-    /// `crawk.toml` or `.crawk.toml`. Reports no violations, so --show-apis is
-    /// an error here.
+    /// `crawk.toml` or `.crawk.toml`. With --config, the file is written to
+    /// that path instead, and only a file already there is refused. Reports no
+    /// violations, so --show-apis is an error here.
     #[clap(verbatim_doc_comment)]
     #[arg(long = "init", default_value_t = false, conflicts_with = "show_apis")]
     pub init: bool,

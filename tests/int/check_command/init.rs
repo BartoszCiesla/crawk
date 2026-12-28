@@ -51,6 +51,30 @@ fn init_rejects_show_apis() {
     assert!(!dir.path().join("crawk.toml").exists());
 }
 
+// With `--config`, the scaffold goes to that path instead of the crate root, so
+// a `crawk.toml` already there neither blocks it nor gets touched.
+#[test]
+fn init_with_config_writes_only_to_that_path() {
+    let dir = temp_bare_crate();
+    let default_config = dir.path().join("crawk.toml");
+    let target = dir.path().join("arch.toml");
+    std::fs::write(&default_config, "[check]\n").expect("write crawk.toml");
+
+    let status = crawk()
+        .arg("-p")
+        .arg(dir.path())
+        .args(["check", "--init", "--config"])
+        .arg(&target)
+        .status()
+        .expect("run crawk check --init --config");
+    assert!(status.success());
+
+    let written = std::fs::read_to_string(&target).expect("read arch.toml");
+    assert!(written.contains("[[check.layers]]"), "{written}");
+    let untouched = std::fs::read_to_string(&default_config).expect("read crawk.toml");
+    assert_eq!(untouched, "[check]\n");
+}
+
 // The layer group's name is a label for people, so it stays the package name
 // as `Cargo.toml` spells it — not the crate name Rust paths use for the library.
 #[test]
