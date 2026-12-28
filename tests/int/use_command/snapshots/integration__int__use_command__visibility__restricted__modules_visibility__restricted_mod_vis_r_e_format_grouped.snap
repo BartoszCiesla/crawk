@@ -17,5 +17,6 @@ exit_code: 0
 ----- stdout -----
 visibility::restricted_mod
  - crate::nesting
+ - crate::nesting::depth
 
 ----- stderr -----

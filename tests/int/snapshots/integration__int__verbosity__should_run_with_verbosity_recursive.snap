@@ -15,6 +15,7 @@ success: true
 exit_code: 0
 ----- stdout -----
 crate::inline_modules
+crate::inline_modules::nested::deep::value
 crate::nesting::depth
 crate::nesting::level1::depth
 crate::nesting::level1::level2::depth
@@ -107,7 +108,7 @@ INFO Resolving module: 'lib::nesting::level1::level2'
 INFO Resolved 'lib::nesting::level1::level2' via library root
 INFO File root map: 4 files for 4 modules
 INFO Analyzing module: nesting (file: [MODULES]/src/nesting/mod.rs)
-INFO Parsed 'nesting': 1 references from [MODULES]/src/nesting/mod.rs
+INFO Parsed 'nesting': 2 references from [MODULES]/src/nesting/mod.rs
 INFO Analyzing module: nesting::level1 (file: [MODULES]/src/nesting/level1/mod.rs)
 INFO Parsed 'nesting::level1': 1 references from [MODULES]/src/nesting/level1/mod.rs
 INFO Analyzing module: nesting::level1::level2 (file: [MODULES]/src/nesting/level1/level2/mod.rs)

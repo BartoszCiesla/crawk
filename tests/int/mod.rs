@@ -4,6 +4,7 @@ mod closed_streams;
 mod command;
 mod deps_command;
 mod error_cases;
+mod import_paths;
 mod lib_names;
 mod list_command;
 mod module_dirs;

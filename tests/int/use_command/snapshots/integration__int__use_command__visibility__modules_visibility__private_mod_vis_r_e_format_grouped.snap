@@ -17,5 +17,6 @@ exit_code: 0
 ----- stdout -----
 visibility::private_mod
  - crate::nesting::level1::level2::level3
+ - crate::nesting::level1::level2::level3::deepest
 
 ----- stderr -----

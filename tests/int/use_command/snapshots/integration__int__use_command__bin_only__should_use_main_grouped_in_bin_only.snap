@@ -16,6 +16,7 @@ exit_code: 0
 ----- stdout -----
 bin@bin_only
  - crate::config::Config
+ - crate::config::Config::new
  - crate::utils::helper::run
 
 ----- stderr -----

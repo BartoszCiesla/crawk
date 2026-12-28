@@ -66,7 +66,11 @@ bin@modules-cli
  - modules::item_visibility::PUB_CONST
  - modules::item_visibility::PUB_STATIC
  - modules::item_visibility::PubEnum
+ - modules::item_visibility::PubEnum::VariantA
+ - modules::item_visibility::PubEnum::VariantB
+ - modules::item_visibility::PubEnum::VariantC
  - modules::item_visibility::PubStruct
+ - modules::item_visibility::PubStruct::default
  - modules::item_visibility::PubTrait
  - modules::item_visibility::exercise_all
  - modules::mixed
@@ -81,6 +85,7 @@ bin@modules-cli
  - modules::reexports::nesting_depth
  - modules::reexports::secret_data
  - modules::visibility
+ - modules::visibility::demonstrate_access
  - modules::visibility::pub_mod::greet
 bin@modules-cli::app_only
 

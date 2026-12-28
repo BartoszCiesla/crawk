@@ -32,13 +32,16 @@ visibility::inner
  - crate::visibility::*
 visibility::private_mod
  - crate::nesting::level1::level2::level3
+ - crate::nesting::level1::level2::level3::deepest
 visibility::pub_crate_mod
  - crate::visibility::pub_mod::greet
 visibility::pub_mod
  - crate::file_module
+ - crate::file_module::greet
 visibility::pub_super_mod
  - crate::dir_module::greet
 visibility::restricted_mod
  - crate::nesting
+ - crate::nesting::depth
 
 ----- stderr -----

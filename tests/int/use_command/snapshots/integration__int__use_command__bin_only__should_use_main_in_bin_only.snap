@@ -12,6 +12,7 @@ success: true
 exit_code: 0
 ----- stdout -----
 crate::config::Config
+crate::config::Config::new
 crate::utils::helper::run
 
 ----- stderr -----

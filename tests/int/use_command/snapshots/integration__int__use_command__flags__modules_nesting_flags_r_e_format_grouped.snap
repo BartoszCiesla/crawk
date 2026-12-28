@@ -17,6 +17,7 @@ exit_code: 0
 ----- stdout -----
 nesting
  - crate::inline_modules
+ - crate::inline_modules::nested::deep::value
 nesting::level1
  - crate::nesting::depth
 nesting::level1::level2

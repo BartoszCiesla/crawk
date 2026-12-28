@@ -13,8 +13,12 @@ exit_code: 0
 ----- stdout -----
 crate::cache::ParseCache
 crate::cache::ParseSourceError
+crate::cache::ParseSourceError::Io
+crate::cache::ParseSourceError::Parse
+crate::cache::ParseSourceError::TooLarge
 crate::parser::visitor::ModuleVisitor
 crate::reference::PathPrefix
+crate::reference::PathPrefix::None
 crate::reference::TypeReference
 crate::utils::descend_inline_module
 

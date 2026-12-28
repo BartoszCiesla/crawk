@@ -51,10 +51,12 @@ bin@crawk
  - crate::logger::configure_tracing
  - crawk::AnalysisOptions
  - crawk::Analyzer
+ - crawk::Analyzer::new
  - crawk::AnnotatedEdges
  - crawk::CheckOptions
  - crawk::DependencyGraph
  - crawk::DependencyGraphOptions
+ - crawk::DependencyGraphOptions::default
  - crawk::ModuleInfo::target
  - crawk::version
  - crawk::version::NAME
@@ -68,6 +70,12 @@ bin@crawk::cli
  - crawk::version::VERSION
 bin@crawk::cli::overview
  - crawk::version
+ - crawk::version::BUILD_TARGET
+ - crawk::version::BUILD_TIMESTAMP
+ - crawk::version::BUILD_USER
+ - crawk::version::NAME
+ - crawk::version::REPOSITORY
+ - crawk::version::RUSTC_VERSION
 bin@crawk::cli::overview::tests
  - crate::cli::overview::generate_after_help
 bin@crawk::cli::tests
@@ -113,6 +121,7 @@ bin@crawk::format::deps_cmd::tests
 bin@crawk::format::list_cmd
  - crawk::ModuleInfo
  - crawk::ModuleVisibility
+ - crawk::ModuleVisibility::Inherited
 bin@crawk::format::orphans
 bin@crawk::format::orphans::tests
  - crate::format::orphans::render_orphans
@@ -130,6 +139,7 @@ bin@crawk::format::use_cmd::tests
  - crate::format::use_cmd::render_grouped
 bin@crawk::format::why_cmd
  - crawk::TypeReference
+ - crawk::TypeReference::to_path_string
 bin@crawk::logger
  - crate::cli::CrawkArgs
 bin@crawk::logger::tests

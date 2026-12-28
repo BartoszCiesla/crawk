@@ -21,6 +21,13 @@ fn should_why_hyphenated_test_module_to_lib_module() {
     assert_cmd_snapshot!(crawk_hyphenated().args(["why", "support", "shapes", "-t"]));
 }
 
+// The binary imports `render` and reaches it by that name twice: in a macro
+// argument (`LABEL`) and in a plain call (`draw`).
+#[test]
+fn should_why_hyphenated_bin_to_imported_module() {
+    assert_cmd_snapshot!(crawk_hyphenated().args(["why", "bin@hyphenated-pkg", "render"]));
+}
+
 // The integration test's root names `render` only in qualified paths — a call
 // and a macro argument — with no `use` item behind them.
 #[test]

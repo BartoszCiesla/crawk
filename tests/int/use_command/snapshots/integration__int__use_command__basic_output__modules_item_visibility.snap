@@ -12,5 +12,6 @@ success: true
 exit_code: 0
 ----- stdout -----
 crate::reexports::Foo
+crate::reexports::Foo::new
 
 ----- stderr -----

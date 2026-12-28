@@ -39,6 +39,7 @@ crate::advanced_globs::trait_providers::*
 crate::advanced_globs::unix_specific::*
 crate::advanced_globs::windows_specific::*
 crate::aliased
+crate::aliased::greet
 crate::custom_path::greet
 crate::dir_module
 crate::dir_module::child_dir::greet
@@ -147,6 +148,7 @@ crate::no_pub_items::*
 crate::no_pub_items::exercise_private
 crate::reexports::*
 crate::reexports::Foo
+crate::reexports::Foo::new
 crate::reexports::internal::Baz
 crate::reexports::internal::Foo
 crate::reexports::internal::INTERNAL_CONST_A

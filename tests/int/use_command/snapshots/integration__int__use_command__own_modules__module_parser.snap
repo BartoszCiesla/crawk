@@ -9,8 +9,12 @@ info:
 success: true
 exit_code: 0
 ----- stdout -----
+crate::cache::ParseSourceError::Io
+crate::cache::ParseSourceError::Parse
+crate::cache::ParseSourceError::TooLarge
 crate::cache::{ParseCache, ParseSourceError}
 crate::parser::visitor::ModuleVisitor
+crate::reference::PathPrefix::None
 crate::reference::{PathPrefix, TypeReference}
 crate::utils::descend_inline_module
 

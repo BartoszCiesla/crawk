@@ -12,6 +12,7 @@ success: true
 exit_code: 0
 ----- stdout -----
 crate::file_module::{*}
+crate::nesting::depth
 crate::nesting::{level1::level2::level3::{deepest as deep_fn}}
 crate::nesting::{level1::level2::level3::{depth as l3_depth}}
 crate::nesting::{level1::level2::{*}}

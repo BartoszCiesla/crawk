@@ -56,6 +56,10 @@ modules::inline_modules
 modules::inline_modules::inner::greet
 modules::inline_modules::nested::deep::value
 modules::item_visibility::*
+modules::item_visibility::PubEnum::VariantA
+modules::item_visibility::PubEnum::VariantB
+modules::item_visibility::PubEnum::VariantC
+modules::item_visibility::PubStruct::default
 modules::item_visibility::exercise_all
 modules::item_visibility::{PubEnum, PubStruct, PubTrait, PUB_CONST, PUB_STATIC}
 modules::mixed
@@ -70,6 +74,7 @@ modules::reexports::file_module_greet
 modules::reexports::nesting_depth
 modules::reexports::secret_data
 modules::visibility
+modules::visibility::demonstrate_access
 modules::visibility::pub_mod::greet
 
 ----- stderr -----

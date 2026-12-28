@@ -24,6 +24,12 @@ bin@crawk::cli
  - crawk::version::VERSION
 bin@crawk::cli::overview
  - crawk::version
+ - crawk::version::BUILD_TARGET
+ - crawk::version::BUILD_TIMESTAMP
+ - crawk::version::BUILD_USER
+ - crawk::version::NAME
+ - crawk::version::REPOSITORY
+ - crawk::version::RUSTC_VERSION
 bin@crawk::cli::overview::tests
  - crate::cli::overview::generate_after_help
 bin@crawk::cli::tests

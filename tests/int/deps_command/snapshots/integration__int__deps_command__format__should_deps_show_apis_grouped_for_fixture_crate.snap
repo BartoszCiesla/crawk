@@ -59,7 +59,7 @@ bin@modules (27)
   -> inline_modules
   -> inline_modules::inner [greet]
   -> inline_modules::nested::deep [value]
-  -> item_visibility [PUB_CONST, PUB_STATIC, PubEnum, PubStruct, PubTrait, exercise_all]
+  -> item_visibility [PUB_CONST, PUB_STATIC, PubEnum, PubEnum::VariantA, PubEnum::VariantB, PubEnum::VariantC, PubStruct, PubStruct::default, PubTrait, exercise_all]
   -> lib [aliased::greet]
   -> mixed [greet]
   -> mixed::file_child [greet]
@@ -67,7 +67,7 @@ bin@modules (27)
   -> nesting
   -> nesting::level1::level2::level3 [deepest, depth]
   -> reexports [file_module_greet, nesting_depth, secret_data]
-  -> visibility
+  -> visibility [demonstrate_access]
   -> visibility::pub_mod [greet]
 
 bin@modules-cli (28)
@@ -89,7 +89,7 @@ bin@modules-cli (28)
   -> inline_modules
   -> inline_modules::inner [greet]
   -> inline_modules::nested::deep [value]
-  -> item_visibility [PUB_CONST, PUB_STATIC, PubEnum, PubStruct, PubTrait, exercise_all]
+  -> item_visibility [PUB_CONST, PUB_STATIC, PubEnum, PubEnum::VariantA, PubEnum::VariantB, PubEnum::VariantC, PubStruct, PubStruct::default, PubTrait, exercise_all]
   -> lib [aliased::greet]
   -> mixed [greet]
   -> mixed::file_child [greet]
@@ -97,7 +97,7 @@ bin@modules-cli (28)
   -> nesting
   -> nesting::level1::level2::level3 [deepest, depth]
   -> reexports [file_module_greet, nesting_depth, secret_data]
-  -> visibility
+  -> visibility [demonstrate_access]
   -> visibility::pub_mod [greet]
 
 crate_root_reexport (1)
@@ -105,7 +105,7 @@ crate_root_reexport (1)
 
 custom_path (2)
   -> item_visibility [PUB_CONST]
-  -> lib [aliased]
+  -> lib [aliased, aliased::greet]
 
 dir_module (1)
   -> inline_modules::nested::deep [value]
@@ -182,7 +182,7 @@ glob_showcase::utils (3)
 
 group_patterns (4)
   -> file_module
-  -> nesting
+  -> nesting [depth]
   -> nesting::level1::level2
   -> nesting::level1::level2::level3 [deepest, depth]
 
@@ -203,7 +203,7 @@ inline_modules::outer::file_child (1)
   -> no_pub_items [exercise_private]
 
 item_visibility (1)
-  -> reexports [Foo]
+  -> reexports [Foo, Foo::new]
 
 lib (1)
   -> empty_module [Standalone]
@@ -258,7 +258,7 @@ visibility::inner (1)
   -> visibility
 
 visibility::private_mod (1)
-  -> nesting::level1::level2::level3
+  -> nesting::level1::level2::level3 [deepest]
 
 visibility::pub_crate_mod (1)
   -> visibility::pub_mod [greet]

@@ -15,6 +15,9 @@ crate::cache::ParseCache
 crate::constants::LIB_ROOT
 crate::discover::CrateInfo
 crate::module_path::{is_in_subtree, parent_module}
+crate::reference::PathPrefix::Crate
+crate::reference::PathPrefix::None
+crate::reference::TypeReference::new
 crate::reference::{PathPrefix, TypeReference}
 crate::resolve::*
 crate::utils::descend_inline_module

@@ -16,10 +16,13 @@ success: true
 exit_code: 0
 ----- stdout -----
 crate::file_module
+crate::file_module::greet
 crate::item_visibility::PUB_STATIC
 crate::nesting
+crate::nesting::depth
 crate::reexports::internal
 crate::reexports::types::*
 crate::visibility
+crate::visibility::pub_mod
 
 ----- stderr -----

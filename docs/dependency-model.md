@@ -177,11 +177,19 @@ Before anything else, relative paths are rewritten to absolute ones:
 - a bare child path `child::x` in `a::b` becomes `crate::a::b::child::x`. When a
   name is both a child and a top-level module, the child wins.
 
-Names imported from the crate are remembered, so a token-stream path that
-starts with an imported name resolves through the import:
-`use crate::version;` followed by `info!("{}", version::NAME)` yields
-`crate::version::NAME`. Other paths do not resolve through imports; see
-[Blind spots](#blind-spots).
+Names imported from the crate are remembered, so a path of at least two
+segments that starts with an imported name resolves through the import, in code
+as well as in macro and attribute arguments: after `use crate::version;`, both
+`let n = version::NAME;` and `info!("{}", version::NAME)` yield
+`crate::version::NAME`. An alias (`use crate::version as v;`) and a group
+(`use crate::{a::b, version::{self, NAME}};`) work the same way, and so does an
+imported type: after `use crate::shapes::Circle;`, `Circle::new()` yields
+`crate::shapes::Circle::new`. A lone imported name adds nothing to its `use`
+item. When a name is both imported and a child or top-level module, the module
+wins.
+
+The resolved path can reach further than the import. After `use crate::x::io;`,
+`io::util::read()` is an edge to `x::io::util`, next to the one to `x::io`.
 
 ## From reference to edge
 
@@ -255,13 +263,12 @@ path. It misses:
 - **macro expansion**: derives, attribute macros and `macro_rules!` output are
   never expanded (see the definition-site rule above), and a bare
   `my_macro!()` reached through `#[macro_use]` has no path to follow;
-- **imported names in code**: a path led by a name imported from the crate
-  resolves through the import only in macro and attribute arguments. After
-  `use my_crate::render;`, `println!("{}", render::LABEL)` yields
-  `my_crate::render::LABEL`, but the call `render::draw(&c)` yields nothing,
-  unless `render` is also a child or top-level module of the current target.
-  The edge still comes from the `use` item; only the API name is missing from
-  `--show-apis` and `why`;
+- **the scope of an import**: imported names are remembered per module, in
+  source order, not per function or block. After `use crate::x::io;` inside one
+  function, `io::stdin()` in a later one reads as `crate::x::io::stdin`, even if
+  that function has its own `use std::io;`. The API name is then wrong, and if
+  the path happens to match a child of the imported module, so is the edge. A
+  path written above its `use` item does not resolve;
 - **conditional compilation**: every `cfg` branch counts except `cfg(test)`
   modules, so a platform- or feature-gated edge is always present;
 - **`#[path]` modules**: not discovered; see [Discovery](#discovery);

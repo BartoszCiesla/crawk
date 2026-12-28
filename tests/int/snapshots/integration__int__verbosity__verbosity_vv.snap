@@ -13,6 +13,7 @@ success: true
 exit_code: 0
 ----- stdout -----
 crate::nesting
+crate::nesting::depth
 
 ----- stderr -----
 INFO Running crawk version
@@ -181,9 +182,11 @@ DEBUG File root: 'file_module' → 'lib::file_module' (file: [MODULES]/src/file_
 INFO File root map: 1 files for 1 modules
 INFO Analyzing module: file_module (file: [MODULES]/src/file_module.rs)
 DEBUG Cache hit: [MODULES]/src/file_module.rs
-INFO Parsed 'file_module': 1 references from [MODULES]/src/file_module.rs
+INFO Parsed 'file_module': 2 references from [MODULES]/src/file_module.rs
 DEBUG Found reference: crate::nesting
+DEBUG Found reference: crate::nesting::depth
 DEBUG Processing module: file_module
 DEBUG Found crate reference: crate::nesting
-DEBUG Processing module: file_module complete, found 1 references
+DEBUG Found crate reference: crate::nesting::depth
+DEBUG Processing module: file_module complete, found 2 references
 INFO Module file: [MODULES]/src/file_module.rs

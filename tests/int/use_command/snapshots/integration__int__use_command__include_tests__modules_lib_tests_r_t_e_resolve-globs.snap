@@ -77,6 +77,7 @@ crate::advanced_globs::windows_specific
 crate::advanced_globs::windows_specific::PLATFORM_ID
 crate::advanced_globs::windows_specific::platform_func
 crate::aliased
+crate::aliased::greet
 crate::custom_path::greet
 crate::dir_module
 crate::dir_module::child_dir::greet
@@ -289,6 +290,7 @@ crate::no_pub_items::exercise_private
 crate::reexports::Bar
 crate::reexports::Baz
 crate::reexports::Foo
+crate::reexports::Foo::new
 crate::reexports::INTERNAL_CONST_A
 crate::reexports::INTERNAL_CONST_B
 crate::reexports::InternalEnum

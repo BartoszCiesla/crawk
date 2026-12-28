@@ -17,5 +17,6 @@ exit_code: 0
 ----- stdout -----
 visibility::pub_mod
  - crate::file_module
+ - crate::file_module::greet
 
 ----- stderr -----

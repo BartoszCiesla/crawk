@@ -19,7 +19,13 @@ crate::cli::validation::*
 crate::cli::validation::validate_depth
 crate::cli::validation::validate_module_path
 crawk::version
+crawk::version::BUILD_TARGET
+crawk::version::BUILD_TIMESTAMP
+crawk::version::BUILD_USER
 crawk::version::LONG_VERSION_MESSAGE
+crawk::version::NAME
+crawk::version::REPOSITORY
+crawk::version::RUSTC_VERSION
 crawk::version::VERSION
 
 ----- stderr -----

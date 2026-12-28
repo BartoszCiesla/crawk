@@ -12,10 +12,12 @@ exit_code: 0
 ----- stdout -----
 crawk::AnalysisOptions
 crawk::Analyzer
+crawk::Analyzer::new
 crawk::AnnotatedEdges
 crawk::CheckOptions
 crawk::DependencyGraph
 crawk::DependencyGraphOptions
+crawk::DependencyGraphOptions::default
 crawk::ModuleInfo::target
 
 ----- stderr -----

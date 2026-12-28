@@ -63,6 +63,7 @@ crate_root_reexport
  - crate::Standalone
 custom_path
  - crate::aliased
+ - crate::aliased::greet
  - crate::item_visibility::PUB_CONST
 dir_module
  - crate::inline_modules::nested::deep::value
@@ -175,6 +176,7 @@ glob_showcase::utils::string
 group_patterns
  - crate::file_module::{*}
  - crate::nesting
+ - crate::nesting::depth
  - crate::nesting::level1::level2::level3::deepest
  - crate::nesting::level1::level2::level3::depth
  - crate::nesting::level1::level2::{*}
@@ -195,6 +197,7 @@ inline_modules::outer::file_child
 inline_modules::private_inline
 item_visibility
  - crate::reexports::Foo
+ - crate::reexports::Foo::new
 mixed
 mixed::file_child
  - crate::custom_path::greet
@@ -253,6 +256,7 @@ visibility::inner
  - crate::visibility::*
 visibility::private_mod
  - crate::nesting::level1::level2::level3
+ - crate::nesting::level1::level2::level3::deepest
 visibility::pub_crate_mod
  - crate::visibility::pub_mod::greet
 visibility::pub_mod

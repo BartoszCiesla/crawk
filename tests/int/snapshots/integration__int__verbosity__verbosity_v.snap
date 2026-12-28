@@ -13,6 +13,7 @@ success: true
 exit_code: 0
 ----- stdout -----
 crate::nesting
+crate::nesting::depth
 
 ----- stderr -----
 INFO Running crawk version
@@ -96,5 +97,5 @@ INFO Module tree: 'file_module' → [MODULES]/src/file_module.rs, recursive=fals
 INFO Module tree: 'file_module' → [MODULES]/src/file_module.rs, recursive=true
 INFO File root map: 1 files for 1 modules
 INFO Analyzing module: file_module (file: [MODULES]/src/file_module.rs)
-INFO Parsed 'file_module': 1 references from [MODULES]/src/file_module.rs
+INFO Parsed 'file_module': 2 references from [MODULES]/src/file_module.rs
 INFO Module file: [MODULES]/src/file_module.rs

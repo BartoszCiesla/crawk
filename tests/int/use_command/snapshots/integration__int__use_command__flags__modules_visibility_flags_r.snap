@@ -14,8 +14,11 @@ exit_code: 0
 ----- stdout -----
 crate::dir_module::greet
 crate::file_module
+crate::file_module::greet
 crate::nesting
+crate::nesting::depth
 crate::nesting::level1::level2::level3
+crate::nesting::level1::level2::level3::deepest
 crate::visibility::*
 crate::visibility::inner::uses_restricted
 crate::visibility::private_mod::deepest_greet

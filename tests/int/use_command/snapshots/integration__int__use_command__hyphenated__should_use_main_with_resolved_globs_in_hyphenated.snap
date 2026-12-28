@@ -15,6 +15,7 @@ exit_code: 0
 hyphenated_pkg::Circle
 hyphenated_pkg::render
 hyphenated_pkg::render::LABEL
+hyphenated_pkg::render::draw
 hyphenated_pkg::shapes::Circle
 hyphenated_pkg::shapes::Square
 

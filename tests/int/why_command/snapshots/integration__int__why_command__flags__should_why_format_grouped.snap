@@ -15,16 +15,22 @@ exit_code: 0
 ----- stdout -----
 parser
   crate::reference::PathPrefix
+  crate::reference::PathPrefix::None
   crate::reference::TypeReference
 
 parser::visitor
   crate::reference::GroupItem
   crate::reference::GroupItem::Aliased
   crate::reference::GroupItem::Glob
+  crate::reference::GroupItem::Nested
+  crate::reference::GroupItem::SelfItem
   crate::reference::GroupItem::Simple
   crate::reference::PathPrefix
+  crate::reference::PathPrefix::Crate
   crate::reference::PathPrefix::None
+  crate::reference::PathPrefix::SelfModule
   crate::reference::PathPrefix::Super
   crate::reference::TypeReference
+  crate::reference::TypeReference::new
 
 ----- stderr -----

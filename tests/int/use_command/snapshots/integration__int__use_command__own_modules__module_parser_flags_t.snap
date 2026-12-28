@@ -12,12 +12,17 @@ exit_code: 0
 ----- stdout -----
 crate::analyzer::expand_groups
 crate::cache::MAX_FILE_BYTES
+crate::cache::ParseSourceError::Io
+crate::cache::ParseSourceError::Parse
+crate::cache::ParseSourceError::TooLarge
 crate::cache::{ParseCache, ParseSourceError}
 crate::parser::*
 crate::parser::visitor::ModuleVisitor
 crate::reference::GroupItem
+crate::reference::GroupItem::Nested
 crate::reference::PathPrefix
 crate::reference::PathPrefix::Crate
+crate::reference::PathPrefix::None
 crate::reference::PathPrefix::Super
 crate::reference::PathSuffix::Group
 crate::reference::{PathPrefix, TypeReference}

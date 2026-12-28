@@ -13,7 +13,7 @@ const NO_REFERENCES_NOTICE: &str = "No internal references in 'empty_module'.";
 // grouped the module header). A module with references gets no notice.
 #[test_case("empty_module", "plain", "", true; "empty module plain")]
 #[test_case("empty_module", "grouped", "empty_module\n", true; "empty module grouped")]
-#[test_case("file_module", "plain", "crate::nesting\n", false; "module with references")]
+#[test_case("file_module", "plain", "crate::nesting\ncrate::nesting::depth\n", false; "module with references")]
 fn should_print_notice_only_for_reference_free_module(
     module: &str,
     format: &str,

@@ -47,6 +47,7 @@ crate::advanced_globs::unix_specific::platform_func
 crate::advanced_globs::windows_specific::PLATFORM_ID
 crate::advanced_globs::windows_specific::platform_func
 crate::aliased
+crate::aliased::greet
 crate::custom_path::greet
 crate::dir_module
 crate::dir_module::child_file
@@ -187,6 +188,7 @@ crate::nesting::depth
 crate::nesting::level1::depth
 crate::nesting::level1::level2::depth
 crate::nesting::level1::level2::level3
+crate::nesting::level1::level2::level3::deepest
 crate::nesting::level1::level2::root_depth
 crate::nesting::{level1::level2::level3::{deepest as deep_fn}}
 crate::nesting::{level1::level2::level3::{depth as l3_depth}}
@@ -195,6 +197,7 @@ crate::nesting::{self as Nest}
 crate::no_pub_items
 crate::no_pub_items::exercise_private
 crate::reexports::Foo
+crate::reexports::Foo::new
 crate::reexports::internal::Foo
 crate::reexports::internal::Foo as Bar
 crate::reexports::internal::Secret

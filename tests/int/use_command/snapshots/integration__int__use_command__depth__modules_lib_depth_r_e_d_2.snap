@@ -35,6 +35,7 @@ crate::advanced_globs::trait_providers::*
 crate::advanced_globs::unix_specific::*
 crate::advanced_globs::windows_specific::*
 crate::aliased
+crate::aliased::greet
 crate::custom_path::greet
 crate::dir_module
 crate::dir_module::child_file

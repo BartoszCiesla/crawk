@@ -14,7 +14,9 @@ success: true
 exit_code: 0
 ----- stdout -----
 crate::file_module
+crate::file_module::greet
 crate::nesting
+crate::nesting::depth
 crate::reexports::internal
 crate::reexports::internal::{Baz, Qux, InternalEnum, InternalTrait, INTERNAL_CONST_A, INTERNAL_CONST_B, internal_helper_1, internal_helper_2}
 crate::reexports::types::*

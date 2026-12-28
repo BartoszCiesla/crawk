@@ -18,7 +18,9 @@ exit_code: 0
 ----- stdout -----
 reexports
  - crate::file_module
+ - crate::file_module::greet
  - crate::nesting
+ - crate::nesting::depth
  - crate::reexports::internal::Baz
  - crate::reexports::internal::Foo
  - crate::reexports::internal::INTERNAL_CONST_A
@@ -45,5 +47,6 @@ reexports::internal
  - crate::item_visibility::PUB_STATIC
 reexports::types
  - crate::visibility
+ - crate::visibility::pub_mod::greet
 
 ----- stderr -----

@@ -13,6 +13,9 @@ exit_code: 0
 ----- stdout -----
 crate::analyzer::expand_groups
 crate::cache::MAX_FILE_BYTES
+crate::cache::ParseSourceError::Io
+crate::cache::ParseSourceError::Parse
+crate::cache::ParseSourceError::TooLarge
 crate::cache::{ParseCache, ParseSourceError}
 crate::constants::{PATH_QUALIFIER_CRATE, PATH_QUALIFIER_SELF, PATH_QUALIFIER_SUPER}
 crate::parser::*
@@ -21,12 +24,16 @@ crate::parser::visitor::ModuleVisitor
 crate::reference::GroupItem
 crate::reference::GroupItem::Aliased
 crate::reference::GroupItem::Glob
+crate::reference::GroupItem::Nested
+crate::reference::GroupItem::SelfItem
 crate::reference::GroupItem::Simple
 crate::reference::PathPrefix
 crate::reference::PathPrefix::Crate
 crate::reference::PathPrefix::None
+crate::reference::PathPrefix::SelfModule
 crate::reference::PathPrefix::Super
 crate::reference::PathSuffix::Group
+crate::reference::TypeReference::new
 crate::reference::{GroupItem, PathPrefix, TypeReference}
 crate::reference::{PathPrefix, TypeReference}
 crate::utils::descend_inline_module

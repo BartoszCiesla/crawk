@@ -19,6 +19,7 @@ test@integration::int::closed_streams
 test@integration::int::command
 test@integration::int::deps_command
 test@integration::int::error_cases
+test@integration::int::import_paths
 test@integration::int::lib_names
 test@integration::int::list_command
 test@integration::int::module_dirs

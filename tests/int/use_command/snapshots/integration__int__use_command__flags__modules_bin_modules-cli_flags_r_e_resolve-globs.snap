@@ -127,7 +127,11 @@ modules::item_visibility::PubCrateEnum
 modules::item_visibility::PubCrateStruct
 modules::item_visibility::PubCrateTrait
 modules::item_visibility::PubEnum
+modules::item_visibility::PubEnum::VariantA
+modules::item_visibility::PubEnum::VariantB
+modules::item_visibility::PubEnum::VariantC
 modules::item_visibility::PubStruct
+modules::item_visibility::PubStruct::default
 modules::item_visibility::PubTrait
 modules::item_visibility::exercise_all
 modules::item_visibility::pub_crate_function
@@ -155,6 +159,7 @@ modules::reexports::internal_helper_2
 modules::reexports::nesting_depth
 modules::reexports::secret_data
 modules::visibility
+modules::visibility::demonstrate_access
 modules::visibility::pub_mod::greet
 
 ----- stderr -----

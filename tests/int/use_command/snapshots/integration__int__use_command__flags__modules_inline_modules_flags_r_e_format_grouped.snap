@@ -20,6 +20,7 @@ inline_modules
  - crate::inline_modules::private_inline::_secret
 inline_modules::inner
  - crate::file_module
+ - crate::file_module::greet
 inline_modules::nested
 inline_modules::nested::deep
  - crate::dir_module::greet
@@ -27,6 +28,7 @@ inline_modules::outer
  - crate::inline_modules::outer::file_child::greet
 inline_modules::outer::file_child
  - crate::no_pub_items
+ - crate::no_pub_items::exercise_private
 inline_modules::private_inline
 
 ----- stderr -----

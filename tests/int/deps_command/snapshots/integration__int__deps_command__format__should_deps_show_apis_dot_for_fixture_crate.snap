@@ -139,7 +139,7 @@ digraph dependencies {
     "bin@modules" -> "inline_modules";
     "bin@modules" -> "inline_modules::inner" [label="greet", fontcolor="#c96a00"];
     "bin@modules" -> "inline_modules::nested::deep" [label="value", fontcolor="#c96a00"];
-    "bin@modules" -> "item_visibility" [label="PUB_CONST, PUB_STATIC, PubEnum, PubStruct, PubTrait, exercise_all", fontcolor="#c96a00"];
+    "bin@modules" -> "item_visibility" [label="PUB_CONST, PUB_STATIC, PubEnum, PubEnum::VariantA, PubEnum::VariantB, PubEnum::VariantC, PubStruct, PubStruct::default, PubTrait, exercise_all", fontcolor="#c96a00"];
     "bin@modules" -> "lib" [label="aliased::greet", fontcolor="#c96a00"];
     "bin@modules" -> "mixed" [label="greet", fontcolor="#c96a00"];
     "bin@modules" -> "mixed::file_child" [label="greet", fontcolor="#c96a00"];
@@ -147,7 +147,7 @@ digraph dependencies {
     "bin@modules" -> "nesting";
     "bin@modules" -> "nesting::level1::level2::level3" [label="deepest, depth", fontcolor="#c96a00"];
     "bin@modules" -> "reexports" [label="file_module_greet, nesting_depth, secret_data", fontcolor="#c96a00"];
-    "bin@modules" -> "visibility";
+    "bin@modules" -> "visibility" [label="demonstrate_access", fontcolor="#c96a00"];
     "bin@modules" -> "visibility::pub_mod" [label="greet", fontcolor="#c96a00"];
     "bin@modules-cli" -> "advanced_globs" [label="demonstrate_traits", fontcolor="#c96a00"];
     "bin@modules-cli" -> "advanced_globs::prelude" [label="layer1_function", fontcolor="#c96a00"];
@@ -167,7 +167,7 @@ digraph dependencies {
     "bin@modules-cli" -> "inline_modules";
     "bin@modules-cli" -> "inline_modules::inner" [label="greet", fontcolor="#c96a00"];
     "bin@modules-cli" -> "inline_modules::nested::deep" [label="value", fontcolor="#c96a00"];
-    "bin@modules-cli" -> "item_visibility" [label="PUB_CONST, PUB_STATIC, PubEnum, PubStruct, PubTrait, exercise_all", fontcolor="#c96a00"];
+    "bin@modules-cli" -> "item_visibility" [label="PUB_CONST, PUB_STATIC, PubEnum, PubEnum::VariantA, PubEnum::VariantB, PubEnum::VariantC, PubStruct, PubStruct::default, PubTrait, exercise_all", fontcolor="#c96a00"];
     "bin@modules-cli" -> "lib" [label="aliased::greet", fontcolor="#c96a00"];
     "bin@modules-cli" -> "mixed" [label="greet", fontcolor="#c96a00"];
     "bin@modules-cli" -> "mixed::file_child" [label="greet", fontcolor="#c96a00"];
@@ -175,11 +175,11 @@ digraph dependencies {
     "bin@modules-cli" -> "nesting";
     "bin@modules-cli" -> "nesting::level1::level2::level3" [label="deepest, depth", fontcolor="#c96a00"];
     "bin@modules-cli" -> "reexports" [label="file_module_greet, nesting_depth, secret_data", fontcolor="#c96a00"];
-    "bin@modules-cli" -> "visibility";
+    "bin@modules-cli" -> "visibility" [label="demonstrate_access", fontcolor="#c96a00"];
     "bin@modules-cli" -> "visibility::pub_mod" [label="greet", fontcolor="#c96a00"];
     "crate_root_reexport" -> "lib" [label="Standalone", fontcolor="#c96a00"];
     "custom_path" -> "item_visibility" [label="PUB_CONST", fontcolor="#c96a00"];
-    "custom_path" -> "lib" [label="aliased", fontcolor="#c96a00"];
+    "custom_path" -> "lib" [label="aliased, aliased::greet", fontcolor="#c96a00"];
     "dir_module" -> "inline_modules::nested::deep" [label="value", fontcolor="#c96a00"];
     "dir_module::child_dir" -> "file_module" [label="greet", fontcolor="#c96a00"];
     "dir_module::child_file" -> "dir_module" [label="greet", fontcolor="#c96a00"];
@@ -228,7 +228,7 @@ digraph dependencies {
     "glob_showcase::utils" -> "glob_showcase::utils::math" [label="add, divide, multiply, subtract", fontcolor="#c96a00"];
     "glob_showcase::utils" -> "glob_showcase::utils::string" [label="lowercase, uppercase", fontcolor="#c96a00"];
     "group_patterns" -> "file_module";
-    "group_patterns" -> "nesting";
+    "group_patterns" -> "nesting" [label="depth", fontcolor="#c96a00"];
     "group_patterns" -> "nesting::level1::level2";
     "group_patterns" -> "nesting::level1::level2::level3" [label="deepest, depth", fontcolor="#c96a00"];
     "inline_modules" -> "file_module" [label="greet", fontcolor="#c96a00"];
@@ -237,7 +237,7 @@ digraph dependencies {
     "inline_modules::nested::deep" -> "dir_module" [label="greet", fontcolor="#c96a00"];
     "inline_modules::outer" -> "inline_modules::outer::file_child" [label="greet", fontcolor="#c96a00"];
     "inline_modules::outer::file_child" -> "no_pub_items" [label="exercise_private", fontcolor="#c96a00"];
-    "item_visibility" -> "reexports" [label="Foo", fontcolor="#c96a00"];
+    "item_visibility" -> "reexports" [label="Foo, Foo::new", fontcolor="#c96a00"];
     "lib" -> "empty_module" [label="Standalone", fontcolor="#c96a00"];
     "mixed::file_child" -> "custom_path" [label="greet", fontcolor="#c96a00"];
     "mixed::file_child" -> "mixed" [label="greet", fontcolor="#c96a00"];
@@ -264,7 +264,7 @@ digraph dependencies {
     "visibility" -> "visibility::pub_super_mod" [label="dir_module_greet, greet", fontcolor="#c96a00"];
     "visibility" -> "visibility::restricted_mod" [label="RestrictedConfig, VERSION, greet, nesting_depth", fontcolor="#c96a00"];
     "visibility::inner" -> "visibility";
-    "visibility::private_mod" -> "nesting::level1::level2::level3";
+    "visibility::private_mod" -> "nesting::level1::level2::level3" [label="deepest", fontcolor="#c96a00"];
     "visibility::pub_crate_mod" -> "visibility::pub_mod" [label="greet", fontcolor="#c96a00"];
     "visibility::pub_mod" -> "file_module" [label="greet", fontcolor="#c96a00"];
     "visibility::pub_super_mod" -> "dir_module" [label="greet", fontcolor="#c96a00"];

@@ -56,20 +56,29 @@ crate::logger::use_ansi_colors
 crawk::AnalysisOptions
 crawk::AnalysisResult
 crawk::Analyzer
+crawk::Analyzer::new
 crawk::AnnotatedEdges
 crawk::CheckOptions
 crawk::CheckReport
 crawk::Cycle
 crawk::DependencyGraph
 crawk::DependencyGraphOptions
+crawk::DependencyGraphOptions::default
 crawk::Edge
 crawk::ModuleInfo
 crawk::ModuleInfo::target
 crawk::ModuleVisibility
+crawk::ModuleVisibility::Inherited
 crawk::TypeReference
+crawk::TypeReference::to_path_string
 crawk::version
+crawk::version::BUILD_TARGET
+crawk::version::BUILD_TIMESTAMP
+crawk::version::BUILD_USER
 crawk::version::LONG_VERSION_MESSAGE
 crawk::version::NAME
+crawk::version::REPOSITORY
+crawk::version::RUSTC_VERSION
 crawk::version::VERSION
 
 ----- stderr -----

@@ -164,6 +164,8 @@ test@integration::int::deps_command::overview -> test@integration::common
 test@integration::int::deps_command::paths -> test@integration::common
 test@integration::int::deps_command::target_roots -> test@integration::common
 test@integration::int::error_cases -> test@integration::common
+test@integration::int::import_paths -> test@integration::common
+test@integration::int::import_paths -> test@integration::int::bin_names
 test@integration::int::lib_names -> test@integration::common
 test@integration::int::lib_names -> test@integration::int::bin_names
 test@integration::int::list_command::basic -> test@integration::common

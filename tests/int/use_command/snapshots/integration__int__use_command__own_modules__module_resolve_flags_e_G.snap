@@ -17,7 +17,10 @@ crate::discover::CrateInfo
 crate::module_path::is_in_subtree
 crate::module_path::parent_module
 crate::reference::PathPrefix
+crate::reference::PathPrefix::Crate
+crate::reference::PathPrefix::None
 crate::reference::TypeReference
+crate::reference::TypeReference::new
 crate::utils::descend_inline_module
 
 ----- stderr -----
