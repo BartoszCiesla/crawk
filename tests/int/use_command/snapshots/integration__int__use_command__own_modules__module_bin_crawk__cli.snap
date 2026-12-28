@@ -4,7 +4,7 @@ info:
   program: crawk
   args:
     - use
-    - "bin:crawk::cli"
+    - "bin@crawk::cli"
 ---
 success: true
 exit_code: 0

@@ -6,7 +6,7 @@ info:
     - "-p"
     - fixtures/hyphenated
     - use
-    - "smoke::support"
+    - "test@smoke::support"
     - "-t"
     - "-r"
 ---

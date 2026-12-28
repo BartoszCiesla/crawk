@@ -6,7 +6,7 @@ info:
     - "-p"
     - fixtures/hyphenated
     - why
-    - smoke
+    - test@smoke
     - render
     - "-t"
 ---

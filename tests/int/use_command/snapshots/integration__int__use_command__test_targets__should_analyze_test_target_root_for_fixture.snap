@@ -6,7 +6,7 @@ info:
     - "-p"
     - fixtures/modules
     - use
-    - integration
+    - test@integration
     - "-t"
 ---
 success: true

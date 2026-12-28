@@ -6,7 +6,7 @@ info:
     - "-p"
     - fixtures/bin_only
     - why
-    - main
+    - bin@bin_only
     - config
 ---
 success: true

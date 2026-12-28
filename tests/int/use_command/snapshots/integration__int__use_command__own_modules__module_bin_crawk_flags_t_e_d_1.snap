@@ -4,7 +4,7 @@ info:
   program: crawk
   args:
     - use
-    - "bin:crawk"
+    - bin@crawk
     - "-t"
     - "-e"
     - "-d"

@@ -6,7 +6,7 @@ info:
     - "-p"
     - fixtures/hyphenated
     - use
-    - main
+    - bin@hyphenated-pkg
     - "-G"
 ---
 success: true

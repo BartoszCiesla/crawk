@@ -12,7 +12,7 @@ fn should_error_on_nonexistent_source() {
         settings.add_filter(pattern, replacement);
     }
     settings.bind(|| {
-        assert_cmd_snapshot!(crawk_modules().args(["why", "nonexistent", "file_module"]), @r"
+        assert_cmd_snapshot!(crawk_modules().args(["why", "nonexistent", "file_module"]), @"
         success: false
         exit_code: 1
         ----- stdout -----

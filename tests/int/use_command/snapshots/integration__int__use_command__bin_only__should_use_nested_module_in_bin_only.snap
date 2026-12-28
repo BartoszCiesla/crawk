@@ -6,7 +6,7 @@ info:
     - "-p"
     - fixtures/bin_only
     - use
-    - "main::utils::helper"
+    - "bin@bin_only::utils::helper"
 ---
 success: true
 exit_code: 0

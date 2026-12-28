@@ -6,7 +6,7 @@ info:
     - "-p"
     - fixtures/modules
     - use
-    - "bin:modules-cli"
+    - bin@modules-cli
     - "-r"
 ---
 success: true

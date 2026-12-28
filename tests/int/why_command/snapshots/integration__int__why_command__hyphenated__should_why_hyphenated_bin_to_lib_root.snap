@@ -6,7 +6,7 @@ info:
     - "-p"
     - fixtures/hyphenated
     - why
-    - main
+    - bin@hyphenated-pkg
     - lib
 ---
 success: true

@@ -4,7 +4,7 @@ info:
   program: crawk
   args:
     - why
-    - main
+    - bin@crawk
     - version
 ---
 success: true
