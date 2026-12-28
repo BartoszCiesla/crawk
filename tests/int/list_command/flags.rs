@@ -1,4 +1,4 @@
-use crate::common::crawk_modules;
+use crate::common::{crawk, crawk_modules};
 use insta_cmd::assert_cmd_snapshot;
 use test_case::test_case;
 
@@ -54,16 +54,26 @@ fn should_list_subtree_with_depth() {
     );
 }
 
-/// Depth counts from the crate root, not from the listed module.
-#[test]
-fn should_list_nothing_for_module_below_depth() {
+/// Depth counts from the crate root, not from the listed module. The notice
+/// blames the depth even when a filter is given too.
+#[test_case(&[]; "alone")]
+#[test_case(&["-F", "level"]; "with filter")]
+fn should_list_nothing_for_module_below_depth(extra: &[&str]) {
+    let snapshot_name = format!("module_below_depth_{}", extra.len());
+
     assert_cmd_snapshot!(
+        snapshot_name,
         crawk_modules()
-            .arg("list")
-            .arg("nesting::level1")
-            .arg("-d")
-            .arg("1")
+            .args(["list", "nesting::level1", "-d", "1"])
+            .args(extra)
     );
+}
+
+/// A bare name of a binary's module is one segment, its full path is two: the
+/// notice has to name the path the depth applies to.
+#[test]
+fn should_name_full_path_of_binary_module_below_depth() {
+    assert_cmd_snapshot!(crawk().args(["list", "cli", "-d", "1"]));
 }
 
 #[test]

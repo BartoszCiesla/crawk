@@ -304,11 +304,18 @@ fn handle_list_command(crate_root: &Path, args: &ListArgs) -> anyhow::Result<()>
     // Apply depth filter. The root's name leading a library module named `lib`
     // (`lib::lib`) is no segment of it, unlike a binary's or test's root.
     if let Some(depth) = args.depth {
+        // Modules are sorted, so the listed module comes before its submodules.
+        let first = modules.first().map(|m| m.path().to_owned());
         modules.retain(|m| {
             let path = m.path();
             let path = path.strip_prefix("lib::").unwrap_or(path);
             path.matches("::").count() < depth
         });
+        // Target roots always survive, so this takes a MODULE_PATH below `depth`.
+        if let (true, Some(module)) = (modules.is_empty(), first) {
+            stderr_line!("Module '{module}' is deeper than --depth {depth}.");
+            return Ok(());
+        }
     }
 
     // Apply substring filter
@@ -317,8 +324,8 @@ fn handle_list_command(crate_root: &Path, args: &ListArgs) -> anyhow::Result<()>
     }
 
     if modules.is_empty() {
-        // Without `--filter`, only a MODULE_PATH deeper than `--depth` empties the
-        // list: target roots always survive the depth filter.
+        // An empty `--depth` result returned above, so only `--filter` can empty
+        // the list here.
         match args.filter {
             Some(ref filter) => stderr_line!("No modules match '{filter}'."),
             None => stderr_line!("No modules found."),

@@ -1,0 +1,20 @@
+---
+source: tests/int/list_command/flags.rs
+info:
+  program: crawk
+  args:
+    - "-p"
+    - fixtures/modules
+    - list
+    - "nesting::level1"
+    - "-d"
+    - "1"
+    - "-F"
+    - level
+---
+success: true
+exit_code: 0
+----- stdout -----
+
+----- stderr -----
+Module 'nesting::level1' is deeper than --depth 1.
