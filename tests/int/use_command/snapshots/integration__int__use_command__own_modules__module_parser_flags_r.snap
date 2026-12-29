@@ -16,6 +16,7 @@ crate::cache::ParseSourceError::TooLarge
 crate::cache::{ParseCache, ParseSourceError}
 crate::constants::{PATH_QUALIFIER_CRATE, PATH_QUALIFIER_SELF, PATH_QUALIFIER_SUPER}
 crate::parser::visitor::ModuleVisitor
+crate::parser::visitor::{ModuleScope, TargetScope}
 crate::reference::GroupItem::Aliased
 crate::reference::GroupItem::Glob
 crate::reference::GroupItem::Nested

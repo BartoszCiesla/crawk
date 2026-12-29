@@ -7,7 +7,7 @@
 mod module_tree;
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -650,6 +650,80 @@ impl CrateInfo {
         })
     }
 
+    /// Returns `true` if `target` is compiled in edition 2015.
+    ///
+    /// Cargo reports the edition of each target: `[[bin]] edition = "…"` can differ
+    /// from the package's.
+    pub(crate) fn is_edition_2015(&self, target: &TargetInfo) -> bool {
+        self.cargo_target(target)
+            .is_some_and(|target| target.edition == cargo_metadata::Edition::E2015)
+    }
+
+    /// Returns the names of the crates that every module of `target` can write a
+    /// path to without importing them: `std`, `core` and the dependencies, under the
+    /// names source uses (`rename` and `[lib] name` included).
+    ///
+    /// Build dependencies are left out, no target of ours sees them. So are crates
+    /// that need an `extern crate` item (`alloc`, `test`): that item stands in the
+    /// crate root, where it excludes a top-level module of the same name, and only
+    /// such modules are ever compared with these names.
+    pub(crate) fn extern_crates(&self, target: &TargetInfo) -> HashSet<String> {
+        use cargo_metadata::{DependencyKind, TargetKind as Kind};
+
+        let mut names = HashSet::from(["std".to_owned(), "core".to_owned()]);
+        if self
+            .cargo_target(target)
+            .is_some_and(|target| target.kind.contains(&Kind::ProcMacro))
+        {
+            names.insert("proc_macro".to_owned());
+        }
+        let Some(package) = self.root_package() else {
+            return names;
+        };
+
+        // The manifest lists every dependency, but knows a package only by its own
+        // name; the resolved graph knows the name of its library, but holds only
+        // the dependencies that are switched on.
+        let declared = package
+            .dependencies
+            .iter()
+            .filter(|dependency| dependency.kind != DependencyKind::Build)
+            .map(|dependency| dependency.rename.as_ref().unwrap_or(&dependency.name))
+            .map(|name| name.replace('-', "_"));
+        let resolved = self
+            .metadata
+            .resolve
+            .iter()
+            .flat_map(|resolve| &resolve.nodes)
+            .filter(|node| node.id == package.id)
+            .flat_map(|node| &node.deps)
+            .filter(|dependency| {
+                dependency.dep_kinds.is_empty()
+                    || dependency
+                        .dep_kinds
+                        .iter()
+                        .any(|info| info.kind != DependencyKind::Build)
+            })
+            .map(|dependency| dependency.name.clone());
+        names.extend(declared.chain(resolved));
+        names
+    }
+
+    /// Returns cargo's own record of `target`.
+    fn cargo_target(&self, target: &TargetInfo) -> Option<&cargo_metadata::Target> {
+        self.root_package()?
+            .targets
+            .iter()
+            .find(|candidate| match target.kind() {
+                TargetKind::Lib => is_library_target(candidate),
+                TargetKind::Bin => candidate.is_bin() && candidate.name == target.name(),
+                TargetKind::Test => {
+                    candidate.kind.contains(&cargo_metadata::TargetKind::Test)
+                        && candidate.name == target.name()
+                }
+            })
+    }
+
     /// Returns the root package from cargo metadata.
     fn root_package(&self) -> Option<&cargo_metadata::Package> {
         self.metadata.packages.get(self.root_package_index)
@@ -1276,5 +1350,83 @@ mod tests {
                 "{manifest_tail:?}"
             );
         }
+    }
+
+    /// Every module can write a path to these crates without an import. Source knows
+    /// a dependency by its `rename` or its library's name, not by its package name.
+    #[test]
+    fn extern_crates_are_named_as_in_source() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("src")).unwrap();
+        fs::write(dir.path().join("src/lib.rs"), "").unwrap();
+        fs::write(
+            dir.path().join("Cargo.toml"),
+            "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n\
+             [lib]\nproc-macro = true\n\n\
+             [dependencies]\n\
+             two-words = { path = \"two\" }\n\
+             alias = { path = \"renamed\", package = \"renamed\" }\n\
+             other-lib = { path = \"other\" }\n\
+             switched-off = { path = \"off\", optional = true }\n\n\
+             [dev-dependencies]\nfor-tests = { path = \"dev\" }\n\n\
+             [build-dependencies]\nfor-build = { path = \"build\" }\n",
+        )
+        .unwrap();
+        for (folder, name, tail) in [
+            ("two", "two-words", ""),
+            ("renamed", "renamed", ""),
+            ("other", "other-lib", "[lib]\nname = \"other_name\"\n"),
+            ("off", "switched-off", ""),
+            ("dev", "for-tests", ""),
+            ("build", "for-build", ""),
+        ] {
+            let package = dir.path().join(folder);
+            fs::create_dir_all(package.join("src")).unwrap();
+            fs::write(package.join("src/lib.rs"), "").unwrap();
+            fs::write(
+                package.join("Cargo.toml"),
+                format!(
+                    "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n{tail}"
+                ),
+            )
+            .unwrap();
+        }
+
+        let info = CrateInfo::new(dir.path()).unwrap();
+        let names = info.extern_crates(&TargetInfo::new(TargetKind::Lib, "pkg"));
+
+        for expected in [
+            "std",
+            "core",
+            "proc_macro",
+            "two_words",
+            "alias",
+            "other_name",
+            "switched_off",
+            "for_tests",
+        ] {
+            assert!(names.contains(expected), "{expected} missing in {names:?}");
+        }
+        for absent in ["renamed", "for_build", "alloc", "test", "two-words"] {
+            assert!(!names.contains(absent), "{absent} present in {names:?}");
+        }
+    }
+
+    #[test]
+    fn edition_is_read_from_the_target() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("src")).unwrap();
+        fs::write(dir.path().join("src/lib.rs"), "").unwrap();
+        fs::write(dir.path().join("src/tool.rs"), "fn main() {}\n").unwrap();
+        fs::write(
+            dir.path().join("Cargo.toml"),
+            "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2015\"\n\n\
+             [[bin]]\nname = \"tool\"\npath = \"src/tool.rs\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
+
+        let info = CrateInfo::new(dir.path()).unwrap();
+        assert!(info.is_edition_2015(&TargetInfo::new(TargetKind::Lib, "pkg")));
+        assert!(!info.is_edition_2015(&TargetInfo::new(TargetKind::Bin, "tool")));
     }
 }

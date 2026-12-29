@@ -7,13 +7,14 @@ use crate::model::{AnalysisOptions, AnalysisResult};
 use crate::module_path::{
     is_in_subtree, library_module_name, path_below, split_parent, target_root,
 };
-use crate::parser::CrateAnalyzer;
+use crate::parser::{CrateAnalyzer, ModuleScope, TargetScope};
 use crate::reference::{GroupItem, PathSuffix, TypeReference};
 use crate::resolve::resolve_glob;
 use crate::rules::{self, CheckOptions, CheckReport, InitOutcome, RuleSet};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::{Debug, Formatter, Result as FmtResult};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use tracing::{debug, error, info, trace, warn};
 
 /// Expand grouped and aliased imports into individual references.
@@ -808,6 +809,7 @@ impl Analyzer {
             .map(ModuleInfo::target)
             .filter(|target| *target.kind() != TargetKind::Lib)
             .cloned();
+        let target_scope = Rc::new(self.target_scope(target.as_ref()));
 
         let file_root = self.build_file_root_map(&modules);
         // Capture module names BEFORE consuming `modules`. The filter prevents
@@ -815,7 +817,7 @@ impl Analyzer {
         // leaking into the result of a later call (e.g. a test target with
         // overlapping or differently-rooted module paths).
         let module_filter: HashSet<String> = modules.iter().map(|m| m.path().to_owned()).collect();
-        self.parse_all_modules(modules, &file_root, children_map)?;
+        self.parse_all_modules(modules, &file_root, children_map, &target_scope)?;
         // In a binary or test, a glob's `crate::` is that target's root.
         let target_root = target.as_ref().map(ToString::to_string);
         let dependencies = self.collect_references(options, &module_filter, target_root.as_deref());
@@ -833,6 +835,17 @@ impl Analyzer {
             .collect();
 
         Ok(AnalysisResult::new(module_path, dependencies, source_file))
+    }
+
+    /// How paths are read in `target`, a binary or a test; in the library for `None`.
+    fn target_scope(&self, target: Option<&TargetInfo>) -> TargetScope {
+        let library = self.default_lib_target();
+        let target = target.unwrap_or(&library);
+        TargetScope {
+            edition_2015: self.crate_info.is_edition_2015(target),
+            is_library: *target.kind() == TargetKind::Lib,
+            extern_crates: self.crate_info.extern_crates(target),
+        }
     }
 
     /// Returns a default `TargetInfo` for the library target.
@@ -882,6 +895,7 @@ impl Analyzer {
         modules: Vec<ModuleInfo>,
         file_root: &HashMap<PathBuf, String>,
         children_map: &HashMap<String, HashSet<String>>,
+        target_scope: &Rc<TargetScope>,
     ) -> Result<()> {
         for module in modules {
             let root_path = &file_root[module.source()];
@@ -901,21 +915,22 @@ impl Analyzer {
                 module.source().display()
             );
 
-            let children = children_map.get(module.path()).cloned().unwrap_or_default();
             // Crate-root top-level modules, passed separately so bare paths to
             // top-level sibling modules (e.g. `inline_modules::inner::greet()`
             // reached via `use super::*;` inside `#[cfg(test)] mod tests`) are
             // recognised as internal refs. Kept separate from `children` because
-            // the visitor must not apply it to macro invocation paths (macro
-            // names live in a different namespace than modules).
-            let root_children = children_map.get("").cloned().unwrap_or_default();
+            // such a name can also belong to a crate, an import or a macro.
+            let scope = ModuleScope {
+                children: children_map.get(module.path()).cloned().unwrap_or_default(),
+                root_children: children_map.get("").cloned().unwrap_or_default(),
+                target: Rc::clone(target_scope),
+            };
 
             match self.parser.parse_file(
                 module.path(),
                 module.source(),
                 &inline_scope,
-                children,
-                root_children,
+                scope,
                 &mut self.parse_cache,
             ) {
                 Err(e) => {

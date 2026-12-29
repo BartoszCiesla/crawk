@@ -70,6 +70,8 @@ analyzer
  - crate::module_path::split_parent
  - crate::module_path::target_root
  - crate::parser::CrateAnalyzer
+ - crate::parser::ModuleScope
+ - crate::parser::TargetScope
  - crate::reference::GroupItem
  - crate::reference::PathSuffix
  - crate::reference::TypeReference
@@ -197,7 +199,9 @@ parser::tests
  - crate::cache::MAX_FILE_BYTES
  - crate::parser::AnalyzerError
  - crate::parser::CrateAnalyzer
+ - crate::parser::ModuleScope
  - crate::parser::Result
+ - crate::parser::TargetScope
  - crate::reference::GroupItem
  - crate::reference::PathPrefix
  - crate::reference::PathSuffix

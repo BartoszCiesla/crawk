@@ -1,8 +1,9 @@
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
-use proc_macro2::{Spacing, TokenStream, TokenTree};
+use proc_macro2::{Delimiter, Spacing, TokenStream, TokenTree};
 use syn::visit::Visit;
-use syn::{ItemMod, ItemUse, UseTree};
+use syn::{Item, ItemMacro, ItemMod, ItemUse, UseGlob, UseTree};
 
 use tracing::debug;
 
@@ -48,6 +49,14 @@ const fn super_level(path_prefix: PathPrefix) -> usize {
         PathPrefix::Super(n) => n + 1,
         _ => 1,
     }
+}
+
+/// Returns `true` for `crate`, `self` and `super`.
+fn is_qualifier(segment: &str) -> bool {
+    matches!(
+        segment,
+        PATH_QUALIFIER_CRATE | PATH_QUALIFIER_SELF | PATH_QUALIFIER_SUPER
+    )
 }
 
 /// Splits the leading `crate::` / `self::` / `super::…` qualifier run off a path.
@@ -150,6 +159,119 @@ impl CollectedReferences {
     }
 }
 
+/// How a target reads a path led by a bare name.
+///
+/// The default is a binary or test of edition 2018 or later without dependencies.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct TargetScope {
+    /// Edition 2015: `use` items and paths behind a leading `::` start at the
+    /// crate root. From 2018 on, `::` leads to extern crates only.
+    pub(crate) edition_2015: bool,
+    /// The target is the package's library, which its own crate name reaches only
+    /// under `extern crate self`.
+    pub(crate) is_library: bool,
+    /// Names of the crates that every module can reach without an import.
+    pub(crate) extern_crates: HashSet<String>,
+}
+
+/// The module names a path in the analysed module may start with, and the rules
+/// of its target for reading them.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ModuleScope {
+    /// Direct child modules of the analysed module.
+    pub(crate) children: HashSet<String>,
+    /// Top-level modules of the target.
+    pub(crate) root_children: HashSet<String>,
+    /// Shared by all modules of the target.
+    pub(crate) target: Rc<TargetScope>,
+}
+
+/// What the items of a module say about the names in its scope.
+///
+/// Gathered before the module's paths are read, since a name can be used above
+/// the item that brings it in. Nested modules are scopes of their own.
+#[derive(Debug, Default)]
+struct OwnItems {
+    /// A glob import stands anywhere in the module.
+    has_glob: bool,
+    /// A glob import among the module's items names the root of the target.
+    globs_root: bool,
+    /// Names of the `macro_rules!` macros defined here.
+    macros: HashSet<String>,
+}
+
+impl OwnItems {
+    /// Gathers the facts from `items`, the body of a module `depth` levels below
+    /// the target root.
+    fn gather<'a>(items: impl Iterator<Item = &'a Item>, depth: usize) -> Self {
+        let mut own = Self::default();
+        for item in items {
+            if let Item::Use(node) = item {
+                own.globs_root |= globs_root(&node.tree, PathPrefix::None, depth);
+            }
+            own.visit_item(item);
+        }
+        own
+    }
+}
+
+impl<'ast> Visit<'ast> for OwnItems {
+    fn visit_item_mod(&mut self, _: &'ast ItemMod) {}
+
+    fn visit_item_macro(&mut self, node: &'ast ItemMacro) {
+        if let Some(name) = &node.ident {
+            self.macros.insert(name.to_string());
+        }
+    }
+
+    fn visit_use_glob(&mut self, _: &'ast UseGlob) {
+        self.has_glob = true;
+    }
+}
+
+/// Returns `true` if a glob in `tree` names the target root itself: `crate::*`, or
+/// `super::*` climbing all `depth` levels. `prefix` is the qualifier read so far.
+fn globs_root(tree: &UseTree, prefix: PathPrefix, depth: usize) -> bool {
+    match tree {
+        UseTree::Glob(_) => match prefix {
+            PathPrefix::Crate => true,
+            PathPrefix::Super(levels) => levels == depth,
+            PathPrefix::SelfModule | PathPrefix::None => false,
+        },
+        UseTree::Group(group) => group
+            .items
+            .iter()
+            .any(|item| globs_root(item, prefix, depth)),
+        UseTree::Path(path) => {
+            let (segments, prefix) =
+                resolve_path_segment(&path.ident.to_string(), Vec::new(), prefix);
+            segments.is_empty() && globs_root(&path.tree, prefix, depth)
+        }
+        UseTree::Name(_) | UseTree::Rename(_) => false,
+    }
+}
+
+/// Returns `true` if a `::` right after the tokens `before` and `last` continues a
+/// path (`<T as Trait>::X`, `$($path)*::X`) instead of starting one.
+fn continues_path(before: Option<&TokenTree>, last: Option<&TokenTree>) -> bool {
+    match last {
+        Some(TokenTree::Ident(_)) => true,
+        Some(TokenTree::Group(group)) => group.delimiter() != Delimiter::Brace,
+        Some(TokenTree::Punct(punct)) => match punct.as_char() {
+            // The end of `=>` or `->` closes no path.
+            '>' => !matches!(
+                before,
+                Some(TokenTree::Punct(arrow))
+                    if arrow.spacing() == Spacing::Joint && matches!(arrow.as_char(), '=' | '-')
+            ),
+            // A macro repetition: `$(...)*`.
+            '*' | '+' | '?' => matches!(before, Some(TokenTree::Group(_))),
+            _ => false,
+        },
+        Some(TokenTree::Literal(_)) | None => false,
+    }
+}
+
 /// Where a path is written, which decides what its first segment can name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Position {
@@ -173,9 +295,9 @@ enum Head {
     TopLevel,
     /// The package's library, by its crate name.
     Library,
-    /// A name imported from the crate.
+    /// A name imported from the crate, by a path crawk can follow.
     Import,
-    /// Anything outside the package.
+    /// Anything outside the package, or a name crawk cannot follow.
     External,
 }
 
@@ -189,16 +311,11 @@ pub(super) struct ModuleVisitor {
     /// Used to convert `self::` and `super::` references to absolute `crate::` paths.
     module_path: Vec<String>,
 
-    /// Known direct child module names for this module.
-    /// Used to recognise bare internal paths (e.g. `format::deps_cmd::build_edges()`)
-    /// in expressions, types, patterns, and macro invocations.
-    children: HashSet<String>,
+    /// Module names that can lead a path here, and the target's rules for them.
+    scope: ModuleScope,
 
-    /// Crate-root top-level module names, for edition-2015-style bare sibling
-    /// resolution (e.g. `inline_modules::inner::greet()` reached via `use super::*;`
-    /// inside `#[cfg(test)] mod tests`). Checked in addition to `children` everywhere
-    /// except macro invocation paths (see [`Position::MacroName`]).
-    root_children: HashSet<String>,
+    /// Globs and macros of the module, known before its paths are read.
+    own_items: OwnItems,
 
     /// Collected type references found in this module, grouped by syntactic role.
     /// All relative paths are resolved to absolute paths before being added.
@@ -209,11 +326,12 @@ pub(super) struct ModuleVisitor {
     /// `None` for a package without a library.
     crate_name: Option<String>,
 
-    /// Maps imported short names to `(prefix, path_segments)`.
-    /// Built on-the-fly from `use` statements during traversal.
+    /// Maps imported short names to `(prefix, path_segments)`, or to `None` for an
+    /// import that crawk does not follow (`use std::error;`): such a name still hides
+    /// a top-level module. Built on-the-fly from `use` statements during traversal.
     /// - `use crate::version;` → `"version" → (Crate, ["version"])`
     /// - `use crawk::version;` → `"version" → (None, ["crawk", "version"])`
-    imported_modules: HashMap<String, (PathPrefix, Vec<String>)>,
+    imported_modules: HashMap<String, Option<(PathPrefix, Vec<String>)>>,
 }
 
 impl ModuleVisitor {
@@ -223,9 +341,8 @@ impl ModuleVisitor {
     /// The module path for relative-reference resolution is derived from `module_name`
     /// by splitting on `::`.
     ///
-    /// `children` contains the names of direct child modules declared via `mod` in
-    /// this module. Bare paths whose first segment matches a child are recognised
-    /// as internal references (e.g. `format::deps_cmd::build_edges()`).
+    /// `scope` holds the module names that can lead a path in this module, and how
+    /// its target reads them.
     ///
     /// `crate_name` is the library's crate name: paths led by it
     /// (`crawk::version::NAME`) are internal references, and imports through it
@@ -233,8 +350,7 @@ impl ModuleVisitor {
     /// package without a library.
     pub(super) fn new(
         module_name: impl Into<String>,
-        children: HashSet<String>,
-        root_children: HashSet<String>,
+        scope: ModuleScope,
         crate_name: Option<String>,
     ) -> Self {
         let module_name = module_name.into();
@@ -247,15 +363,25 @@ impl ModuleVisitor {
         Self {
             module_name,
             module_path,
-            children,
-            root_children,
+            scope,
+            own_items: OwnItems::default(),
             references: CollectedReferences::new(),
             crate_name,
             imported_modules: HashMap::new(),
         }
     }
 
-    /// Tells what `first`, leading a path of `len` segments, names.
+    /// Visits the items of the analysed module: a whole file's, or an inline
+    /// module's body.
+    pub(super) fn visit_items(&mut self, items: &[Item]) {
+        self.own_items = OwnItems::gather(items.iter(), self.module_path.len());
+        for item in items {
+            self.visit_item(item);
+        }
+    }
+
+    /// Tells what `first`, leading a path of `len` segments, names. `global` says
+    /// that the path starts with `::`.
     ///
     /// The sole rule for every place a path can stand in: code and macro names
     /// ([`Self::build_reference`]), token streams
@@ -267,30 +393,98 @@ impl ModuleVisitor {
     /// parameter, a function or a macro (`child.len()`, `child()`, `format!`), and
     /// a lone imported name would only repeat its `use` item's reference.
     ///
+    /// A top-level module needs more than its name, since the same name can belong to
+    /// a crate or a macro:
+    ///
+    /// - behind a leading `::`, and in a `use` item, only edition 2015 starts at the
+    ///   crate root; a glob or an import can still bring the module into scope;
+    /// - an import of the name wins, wherever it leads;
+    /// - so does an extern crate of that name, except in place after a glob of the
+    ///   crate root, where rustc takes the module;
+    /// - a lone name in a `use` item (`use error;`) is a macro unless a glob can have
+    ///   brought the module in.
+    ///
     /// Takes the first identifier alone, so external paths (`std::fmt`,
     /// `tracing::info`) are rejected before any per-segment allocation.
-    fn head(&self, first: &str, len: usize, position: Position) -> Head {
-        if matches!(
-            first,
-            PATH_QUALIFIER_CRATE | PATH_QUALIFIER_SELF | PATH_QUALIFIER_SUPER
-        ) {
+    fn head(&self, first: &str, len: usize, position: Position, global: bool) -> Head {
+        let is_lone = len < 2;
+        let in_place_lone = is_lone && position != Position::Use;
+
+        if global {
+            return if in_place_lone {
+                Head::External
+            } else {
+                self.head_behind_colons(first, position)
+            };
+        }
+        if is_qualifier(first) {
             return Head::Qualifier;
         }
-        if position != Position::Use && len < 2 {
+        if in_place_lone {
             return Head::External;
         }
+        if self.scope.children.contains(first) {
+            return Head::Child;
+        }
+        self.head_beyond_module(first, is_lone, position)
+    }
 
-        if self.children.contains(first) {
-            Head::Child
-        } else if position != Position::MacroName && self.root_children.contains(first) {
+    /// [`Self::head`] of a path that starts with `::`.
+    fn head_behind_colons(&self, first: &str, position: Position) -> Head {
+        if self.scope.target.edition_2015 && self.is_top_level(first, position) {
             Head::TopLevel
-        } else if self.crate_name.as_deref() == Some(first) {
+        } else if self.is_library_name(first) {
             Head::Library
-        } else if position != Position::Use && self.imported_modules.contains_key(first) {
-            Head::Import
         } else {
             Head::External
         }
+    }
+
+    /// [`Self::head`] of a path led by a name that is no child module.
+    fn head_beyond_module(&self, first: &str, is_lone: bool, position: Position) -> Head {
+        let target = &self.scope.target;
+        let is_top_level = self.is_top_level(first, position);
+
+        if target.edition_2015 && position == Position::Use && is_top_level {
+            return Head::TopLevel;
+        }
+        if let Some(import) = self.imported_modules.get(first) {
+            // A lone name in `use` re-exports the import; its own item counts already.
+            return if import.is_some() && !is_lone {
+                Head::Import
+            } else {
+                Head::External
+            };
+        }
+        if self.is_library_name(first) && !(target.is_library && is_top_level) {
+            return Head::Library;
+        }
+        if is_top_level && self.names_top_level_module(first, is_lone, position) {
+            return Head::TopLevel;
+        }
+        Head::External
+    }
+
+    /// Returns `true` if `name` is the crate name of the package's library.
+    fn is_library_name(&self, name: &str) -> bool {
+        self.crate_name.as_deref() == Some(name)
+    }
+
+    /// Returns `true` if a top-level module is called `name`. The name of a macro is
+    /// never read as one.
+    fn is_top_level(&self, name: &str, position: Position) -> bool {
+        position != Position::MacroName && self.scope.root_children.contains(name)
+    }
+
+    /// Tells whether `first`, the name of a top-level module that no import hides,
+    /// means that module rather than a crate or a macro of the same name.
+    fn names_top_level_module(&self, first: &str, is_lone: bool, position: Position) -> bool {
+        if self.scope.target.extern_crates.contains(first)
+            && !(position == Position::InPlace && self.own_items.globs_root)
+        {
+            return false;
+        }
+        !is_lone || (self.own_items.has_glob && !self.own_items.macros.contains(first))
     }
 
     /// Rewrites a reference led by a module's bare name to a `crate::` path.
@@ -311,11 +505,8 @@ impl ModuleVisitor {
     /// or is led by a name imported from the crate.
     fn build_reference(&self, path: &syn::Path, position: Position) -> Option<TypeReference> {
         let first = path.segments.first()?.ident.to_string();
-        // A leading `::` names an extern crate, never an import.
-        let head = match self.head(&first, path.segments.len(), position) {
-            Head::Import if path.leading_colon.is_some() => Head::External,
-            head => head,
-        };
+        let global = path.leading_colon.is_some();
+        let head = self.head(&first, path.segments.len(), position, global);
         if head == Head::External {
             return None;
         }
@@ -332,9 +523,13 @@ impl ModuleVisitor {
     ///
     /// Used for paths extracted from opaque token streams (macro arguments, attribute
     /// values) where no `syn::Path` is available. Reads the path as
-    /// [`Self::build_reference`] does.
-    fn build_reference_from_segments(&self, segments: &[String]) -> Option<TypeReference> {
-        let head = self.head(segments.first()?, segments.len(), Position::InPlace);
+    /// [`Self::build_reference`] does; `global` says that it starts with `::`.
+    fn build_reference_from_segments(
+        &self,
+        segments: &[String],
+        global: bool,
+    ) -> Option<TypeReference> {
+        let head = self.head(segments.first()?, segments.len(), Position::InPlace, global);
         if head == Head::External {
             return None;
         }
@@ -361,33 +556,47 @@ impl ModuleVisitor {
                     &self.module_path,
                 ))
             }
-            Head::Import => self.resolve_via_import(&segments),
+            Head::Import => self.resolve_via_import(&TypeReference::new(segments)),
             Head::Child | Head::TopLevel | Head::Library | Head::External => {
                 Some(self.anchor(TypeReference::new(segments), head))
             }
         }
     }
 
-    /// Resolves the reference of a `use` item and records it.
+    /// Resolves the reference of a `use` item, records it and tells what leads it.
     ///
-    /// An external one is recorded as written; it is dropped when the references
-    /// are collected.
-    fn record_use(&mut self, reference: TypeReference) {
-        let reference = match reference.segments().first() {
+    /// `global` says that the item starts with `::`. An external reference is
+    /// recorded as written; it is dropped when the references are collected.
+    fn record_use(&mut self, reference: TypeReference, global: bool) -> Head {
+        let (head, reference) = match reference.segments().first() {
             Some(first) if reference.prefix() == PathPrefix::None => {
-                let head = self.head(first, reference.segments().len(), Position::Use);
-                self.anchor(reference, head)
+                // `use error::*;` and `use error::{…};` go through the module.
+                let into = usize::from(reference.has_glob() || reference.has_group());
+                let len = reference.segments().len() + into;
+                let head = self.head(first, len, Position::Use, global);
+                let reference = if head == Head::Import {
+                    self.resolve_via_import(&reference).unwrap_or(reference)
+                } else {
+                    self.anchor(reference, head)
+                };
+                (head, reference)
             }
-            _ => resolve_reference(reference, &self.module_path),
+            _ => (
+                Head::Qualifier,
+                resolve_reference(reference, &self.module_path),
+            ),
         };
         self.references.use_statements.push(reference);
+        head
     }
 
-    /// Records an import in `imported_modules` if it originates from the current crate.
+    /// Records what an imported name leads to in `imported_modules`.
     ///
-    /// Recognises imports via `crate::`, `self::`, `super::`, and the bare crate
+    /// Follows imports via `crate::`, `self::`, `super::`, and the bare crate
     /// name of the library (e.g., `use crawk::version` where `crawk` is
-    /// `self.crate_name`).
+    /// `self.crate_name`), which `head` tells apart from a module of that name.
+    /// Any other import only hides a top-level module of its name, and never
+    /// replaces one that crawk follows: the two can stand in different functions.
     /// Stores `(prefix, segments)` so that `resolve_via_import` can reconstruct
     /// the reference with the correct prefix:
     /// - `use crate::version` → `(Crate, ["version"])` → `crate::version::NAME`
@@ -397,7 +606,16 @@ impl ModuleVisitor {
         imported_name: String,
         segments: &[String],
         prefix: PathPrefix,
+        head: Head,
     ) {
+        // `use anyhow;` and `use anyhow::anyhow;` (a macro) leave `anyhow::Error` what
+        // it was, and `use crate as my_crate;` brings nothing from outside.
+        if prefix == PathPrefix::None
+            && (head == Head::Qualifier || segments.first() == Some(&imported_name))
+        {
+            return;
+        }
+
         let entry = match prefix {
             PathPrefix::Crate => Some((PathPrefix::Crate, segments.to_vec())),
             PathPrefix::SelfModule => {
@@ -414,26 +632,28 @@ impl ModuleVisitor {
                     None
                 }
             }
-            PathPrefix::None => self.crate_name.as_ref().and_then(|name| {
-                if segments.first().is_some_and(|s| s == name) {
-                    // Keep full path including crate name for cross-target display
-                    Some((PathPrefix::None, segments.to_vec()))
-                } else {
-                    None
-                }
-            }),
+            // Keep full path including crate name for cross-target display
+            PathPrefix::None if head == Head::Library => {
+                Some((PathPrefix::None, segments.to_vec()))
+            }
+            PathPrefix::None => None,
         };
 
-        if let Some((pfx, path)) = entry
-            && !path.is_empty()
-        {
-            self.imported_modules.insert(imported_name, (pfx, path));
+        match entry {
+            Some((_, path)) if path.is_empty() => {}
+            Some(entry) => {
+                self.imported_modules.insert(imported_name, Some(entry));
+            }
+            None => {
+                self.imported_modules.entry(imported_name).or_insert(None);
+            }
         }
     }
 
     /// Records every import a `use` group item brings in, however deep it nests.
     ///
-    /// `prefix` and `path_prefix` are the path leading to the group. `self` names
+    /// `prefix` and `path_prefix` are the path leading to the group, `head` is what
+    /// leads that path. `self` names
     /// the module the group belongs to: `a::b::{self}` imports `b`, and
     /// `a::b::{self as c}` imports the same module as `c`.
     fn record_group_import(
@@ -441,32 +661,33 @@ impl ModuleVisitor {
         item: &UseTree,
         mut prefix: Vec<String>,
         path_prefix: PathPrefix,
+        head: Head,
     ) {
         match item {
             UseTree::Name(n) if n.ident == PATH_QUALIFIER_SELF => {
                 if let Some(module) = prefix.last().cloned() {
-                    self.try_record_import(module, &prefix, path_prefix);
+                    self.try_record_import(module, &prefix, path_prefix, head);
                 }
             }
             UseTree::Name(n) => {
                 let name = n.ident.to_string();
                 prefix.push(name.clone());
-                self.try_record_import(name, &prefix, path_prefix);
+                self.try_record_import(name, &prefix, path_prefix, head);
             }
             UseTree::Rename(r) => {
                 if r.ident != PATH_QUALIFIER_SELF {
                     prefix.push(r.ident.to_string());
                 }
-                self.try_record_import(r.rename.to_string(), &prefix, path_prefix);
+                self.try_record_import(r.rename.to_string(), &prefix, path_prefix, head);
             }
             UseTree::Path(p) => {
                 let (prefix, path_prefix) =
                     resolve_path_segment(&p.ident.to_string(), prefix, path_prefix);
-                self.record_group_import(&p.tree, prefix, path_prefix);
+                self.record_group_import(&p.tree, prefix, path_prefix, head);
             }
             UseTree::Group(g) => {
                 for nested in &g.items {
-                    self.record_group_import(nested, prefix.clone(), path_prefix);
+                    self.record_group_import(nested, prefix.clone(), path_prefix, head);
                 }
             }
             UseTree::Glob(_) => {}
@@ -479,12 +700,17 @@ impl ModuleVisitor {
     /// path and prefix. Cross-target imports (via crate name) keep `PathPrefix::None`
     /// so they display as `crawk::version::NAME`; same-target imports use `PathPrefix::Crate`
     /// so they display as `crate::version::NAME`.
-    fn resolve_via_import(&self, segments: &[String]) -> Option<TypeReference> {
-        let (prefix, imported_path) = self.imported_modules.get(&segments[0])?;
-        let mut full_segments = imported_path.clone();
-        full_segments.extend(segments[1..].iter().cloned());
+    fn resolve_via_import(&self, reference: &TypeReference) -> Option<TypeReference> {
+        let (first, rest) = reference.segments().split_first()?;
+        let (prefix, imported_path) = self.imported_modules.get(first)?.as_ref()?;
+        let mut segments = imported_path.clone();
+        segments.extend(rest.iter().cloned());
 
-        Some(TypeReference::new(full_segments).with_prefix(*prefix))
+        Some(
+            reference
+                .clone()
+                .with_segments_and_prefix(segments, *prefix),
+        )
     }
 
     /// Extracts internal crate path references from an opaque [`TokenStream`].
@@ -500,8 +726,13 @@ impl ModuleVisitor {
     /// where `syn::Visit` does not traverse (token streams are opaque to the visitor).
     fn extract_paths_from_tokens(&mut self, tokens: &TokenStream) {
         let mut iter = tokens.clone().into_iter().peekable();
+        // The two tokens before the current one, to tell what a `::` follows.
+        let (mut before, mut last): (Option<TokenTree>, Option<TokenTree>) = (None, None);
+        // The current token comes right after a `::` that starts a path.
+        let mut global = false;
 
         while let Some(token) = iter.next() {
+            let after_global = std::mem::take(&mut global);
             match token {
                 TokenTree::Ident(ref ident) => {
                     let mut segments = vec![ident.to_string()];
@@ -537,16 +768,27 @@ impl ModuleVisitor {
                     }
 
                     if segments.len() >= 2
-                        && let Some(r) = self.build_reference_from_segments(&segments)
+                        && let Some(r) = self.build_reference_from_segments(&segments, after_global)
                     {
                         self.references.value_refs.push(r);
                     }
                 }
-                TokenTree::Group(group) => {
+                TokenTree::Group(ref group) => {
                     self.extract_paths_from_tokens(&group.stream());
                 }
-                _ => {}
+                // An identifier takes the `::` after it, so this one follows
+                // something else, or nothing.
+                TokenTree::Punct(ref punct)
+                    if punct.as_char() == ':'
+                        && punct.spacing() == Spacing::Joint
+                        && matches!(iter.peek(), Some(TokenTree::Punct(p)) if p.as_char() == ':') =>
+                {
+                    iter.next();
+                    global = !continues_path(before.as_ref(), last.as_ref());
+                }
+                TokenTree::Punct(_) | TokenTree::Literal(_) => {}
             }
+            before = last.replace(token);
         }
     }
 
@@ -555,12 +797,19 @@ impl ModuleVisitor {
     ///
     /// `prefix` accumulates path segments seen so far; `path_prefix` tracks any
     /// leading keyword (`crate`, `self`, `super`) encountered during traversal.
-    fn process_use_tree(&mut self, tree: &UseTree, prefix: Vec<String>, path_prefix: PathPrefix) {
+    /// `global` says that the item starts with `::`.
+    fn process_use_tree(
+        &mut self,
+        tree: &UseTree,
+        prefix: Vec<String>,
+        path_prefix: PathPrefix,
+        global: bool,
+    ) {
         match tree {
             UseTree::Path(p) => {
                 let (new_prefix, new_path_prefix) =
                     resolve_path_segment(&p.ident.to_string(), prefix, path_prefix);
-                self.process_use_tree(&p.tree, new_prefix, new_path_prefix);
+                self.process_use_tree(&p.tree, new_prefix, new_path_prefix, global);
             }
 
             UseTree::Name(n) => {
@@ -568,9 +817,9 @@ impl ModuleVisitor {
                 let mut segments = prefix;
                 segments.push(imported_name.clone());
 
-                self.try_record_import(imported_name, &segments, path_prefix);
-
-                self.record_use(TypeReference::new(segments).with_prefix(path_prefix));
+                let reference = TypeReference::new(segments.clone()).with_prefix(path_prefix);
+                let head = self.record_use(reference, global);
+                self.try_record_import(imported_name, &segments, path_prefix, head);
             }
 
             UseTree::Rename(r) => {
@@ -578,13 +827,11 @@ impl ModuleVisitor {
                 let mut segments = prefix;
                 segments.push(r.ident.to_string());
 
-                self.try_record_import(alias.clone(), &segments, path_prefix);
-
-                self.record_use(
-                    TypeReference::new(segments)
-                        .with_prefix(path_prefix)
-                        .with_alias(alias),
-                );
+                let reference = TypeReference::new(segments.clone())
+                    .with_prefix(path_prefix)
+                    .with_alias(alias.clone());
+                let head = self.record_use(reference, global);
+                self.try_record_import(alias, &segments, path_prefix, head);
             }
 
             UseTree::Glob(_) => {
@@ -592,6 +839,7 @@ impl ModuleVisitor {
                     TypeReference::new(prefix)
                         .with_prefix(path_prefix)
                         .with_glob(),
+                    global,
                 );
             }
 
@@ -599,23 +847,20 @@ impl ModuleVisitor {
             // no path, so each is a `use` tree of its own, with its own qualifier.
             UseTree::Group(g) if prefix.is_empty() && path_prefix == PathPrefix::None => {
                 for item in &g.items {
-                    self.process_use_tree(item, Vec::new(), PathPrefix::None);
+                    self.process_use_tree(item, Vec::new(), PathPrefix::None, global);
                 }
             }
 
             UseTree::Group(g) => {
+                let reference = TypeReference::new(prefix.clone())
+                    .with_prefix(path_prefix)
+                    .with_group(self.convert_group(&g.items));
+                let head = self.record_use(reference, global);
+
                 // Record individual imports from group items
                 for item in &g.items {
-                    self.record_group_import(item, prefix.clone(), path_prefix);
+                    self.record_group_import(item, prefix.clone(), path_prefix, head);
                 }
-
-                let group_items = self.convert_group(&g.items);
-
-                self.record_use(
-                    TypeReference::new(prefix)
-                        .with_prefix(path_prefix)
-                        .with_group(group_items),
-                );
             }
         }
     }
@@ -702,6 +947,14 @@ impl ModuleVisitor {
 }
 
 impl<'ast> Visit<'ast> for ModuleVisitor {
+    /// Visit a whole file - its items are the analysed module's own.
+    fn visit_file(&mut self, node: &'ast syn::File) {
+        for attribute in &node.attrs {
+            self.visit_attribute(attribute);
+        }
+        self.visit_items(&node.items);
+    }
+
     /// Visit attributes - extracts internal paths from attribute arguments.
     ///
     /// Handles `#[command(version = version::VERSION)]` and similar patterns
@@ -757,7 +1010,8 @@ impl<'ast> Visit<'ast> for ModuleVisitor {
     }
 
     fn visit_item_use(&mut self, node: &'ast ItemUse) {
-        self.process_use_tree(&node.tree, Vec::new(), PathPrefix::None);
+        let global = node.leading_colon.is_some();
+        self.process_use_tree(&node.tree, Vec::new(), PathPrefix::None, global);
     }
 
     /// Visit macro invocations - captures macro paths and argument paths.
@@ -932,7 +1186,7 @@ mod tests {
             mod other { use crate::qux::Q; }
         ";
         let syntax: syn::File = syn::parse_file(code).expect("parse");
-        let mut v = ModuleVisitor::new("foo::bar", HashSet::new(), HashSet::new(), None);
+        let mut v = ModuleVisitor::new("foo::bar", ModuleScope::default(), None);
         v.visit_file(&syntax);
 
         let paths: Vec<String> = v
@@ -956,7 +1210,7 @@ mod tests {
             type Alias = <crate::foo::Bar as Trait>::Item;
         ";
         let syntax: syn::File = syn::parse_file(code).expect("parse");
-        let mut v = ModuleVisitor::new("", HashSet::new(), HashSet::new(), None);
+        let mut v = ModuleVisitor::new("", ModuleScope::default(), None);
         v.visit_file(&syntax);
 
         let count = v
@@ -973,14 +1227,22 @@ mod tests {
 
     // --- Token stream path extraction tests ---
 
+    fn scope(children: HashSet<String>, root_children: HashSet<String>) -> ModuleScope {
+        ModuleScope {
+            children,
+            root_children,
+            ..ModuleScope::default()
+        }
+    }
+
     fn visitor_with_children(children: &[&str]) -> ModuleVisitor {
         let children = children.iter().map(|s| (*s).to_owned()).collect();
-        ModuleVisitor::new("test_mod", children, HashSet::new(), None)
+        ModuleVisitor::new("test_mod", scope(children, HashSet::new()), None)
     }
 
     fn visitor_with_root_children(root_children: &[&str]) -> ModuleVisitor {
         let root_children = root_children.iter().map(|s| (*s).to_owned()).collect();
-        ModuleVisitor::new("test_mod", HashSet::new(), root_children, None)
+        ModuleVisitor::new("test_mod", scope(HashSet::new(), root_children), None)
     }
 
     fn tokens(code: &str) -> TokenStream {
@@ -1048,7 +1310,7 @@ mod tests {
         // crate-root module literally named `cache`.
         let v = visitor_with_root_children(&["cache"]);
         assert!(
-            v.build_reference_from_segments(&["cache".to_owned()])
+            v.build_reference_from_segments(&["cache".to_owned()], false)
                 .is_none()
         );
     }
@@ -1057,15 +1319,15 @@ mod tests {
     fn test_build_reference_from_segments_accepts_multi_segment_root_child() {
         // Regression guard: the fix must not break legitimate multi-segment matches.
         let v = visitor_with_root_children(&["version"]);
-        let r = v.build_reference_from_segments(&["version".to_owned(), "NAME".to_owned()]);
+        let r = v.build_reference_from_segments(&["version".to_owned(), "NAME".to_owned()], false);
         assert_eq!(r.unwrap().to_path_string(), "crate::version::NAME");
     }
 
     #[test]
     fn root_child_head_requires_multi_segment() {
         let v = visitor_with_root_children(&["cache"]);
-        assert_eq!(v.head("cache", 1, Position::InPlace), Head::External);
-        assert_eq!(v.head("cache", 2, Position::InPlace), Head::TopLevel);
+        assert_eq!(v.head("cache", 1, Position::InPlace, false), Head::External);
+        assert_eq!(v.head("cache", 2, Position::InPlace, false), Head::TopLevel);
     }
 
     // --- children collision guard tests ---
@@ -1076,8 +1338,8 @@ mod tests {
         // aren't values. `child::f` does go through the module.
         let v = visitor_with_children(&["child"]);
         for position in [Position::InPlace, Position::MacroName] {
-            assert_eq!(v.head("child", 1, position), Head::External);
-            assert_eq!(v.head("child", 2, position), Head::Child);
+            assert_eq!(v.head("child", 1, position, false), Head::External);
+            assert_eq!(v.head("child", 2, position, false), Head::Child);
         }
     }
 
@@ -1123,7 +1385,10 @@ mod tests {
     fn root_child_never_leads_a_macro_name() {
         // Macro invocation paths (format!(), etc.) must not match even multi-segment.
         let v = visitor_with_root_children(&["format"]);
-        assert_eq!(v.head("format", 2, Position::MacroName), Head::External);
+        assert_eq!(
+            v.head("format", 2, Position::MacroName, false),
+            Head::External
+        );
     }
 
     #[test]
@@ -1188,8 +1453,7 @@ mod tests {
     fn visitor_with_crate_name(crate_name: &str) -> ModuleVisitor {
         ModuleVisitor::new(
             "test_mod",
-            HashSet::new(),
-            HashSet::new(),
+            ModuleScope::default(),
             Some(crate_name.to_owned()),
         )
     }
@@ -1327,7 +1591,7 @@ mod tests {
             }
         "#;
         let syntax: syn::File = syn::parse_file(code).expect("parse");
-        let mut v = ModuleVisitor::new("test_mod", HashSet::new(), HashSet::new(), None);
+        let mut v = ModuleVisitor::new("test_mod", ModuleScope::default(), None);
         v.visit_file(&syntax);
 
         // Without crate_name, version::NAME should not resolve
@@ -1384,7 +1648,7 @@ mod tests {
     fn crate_name_path_is_external_without_a_crate_name() {
         // A package without a library hands the visitor no crate name, so its
         // own name leads nowhere internal.
-        let v = ModuleVisitor::new("test_mod", HashSet::new(), HashSet::new(), None);
+        let v = ModuleVisitor::new("test_mod", ModuleScope::default(), None);
         let paths = recorded_paths(v, "fn f() { myapp::render::draw(); }");
 
         assert_eq!(paths, Vec::<String>::new());
@@ -1397,8 +1661,10 @@ mod tests {
     fn importing_visitor() -> ModuleVisitor {
         ModuleVisitor::new(
             "test_mod",
-            HashSet::from(["kid".to_owned()]),
-            HashSet::from(["top".to_owned()]),
+            scope(
+                HashSet::from(["kid".to_owned()]),
+                HashSet::from(["top".to_owned()]),
+            ),
             Some("myapp".to_owned()),
         )
     }
@@ -1492,9 +1758,9 @@ mod tests {
         assert_eq!(paths_outside_use(code), Vec::<String>::new());
     }
 
-    #[test_case("use crate::a::kid; fn f() { kid::make(); }", "crate::test_mod::kid::make"; "child module")]
-    #[test_case("use crate::a::top; fn f() { top::make(); }", "crate::top::make"; "top-level module")]
-    fn module_name_wins_over_an_import(code: &str, expected: &str) {
+    #[test_case("use crate::a::kid; fn f() { kid::make(); }", "crate::test_mod::kid::make"; "child module wins")]
+    #[test_case("use crate::a::top; fn f() { top::make(); }", "crate::a::top::make"; "import wins over a top-level module")]
+    fn name_that_is_an_import_and_a_module(code: &str, expected: &str) {
         assert_eq!(paths_outside_use(code), [expected]);
     }
 
@@ -1509,7 +1775,7 @@ mod tests {
         let parsed: syn::Path = syn::parse_str(path).expect("valid path");
 
         let via_syn = v.build_reference(&parsed, Position::InPlace);
-        let via_tokens = v.build_reference_from_segments(&segments(path));
+        let via_tokens = v.build_reference_from_segments(&segments(path), false);
 
         assert_eq!(
             via_syn.map(|r| r.to_path_string()).as_deref(),
@@ -1521,6 +1787,157 @@ mod tests {
             expected,
             "token-stream entry point"
         );
+    }
+
+    // --- Paths led by the name of a top-level module ---
+
+    /// Internal references recorded for `code` in the module `user`, which has a
+    /// child `child` and stands beside the top-level modules `core`, `error`, `log`
+    /// and `my_crate`. The target knows the crates `std` and `core`, and the
+    /// package's library is `my_crate`.
+    fn paths_in_user(target: &TargetScope, code: &str) -> Vec<String> {
+        let names = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
+        let scope = ModuleScope {
+            children: names(&["child"]),
+            root_children: names(&["core", "error", "log", "my_crate", "user"]),
+            target: Rc::new(TargetScope {
+                extern_crates: names(&["std", "core"]),
+                ..target.clone()
+            }),
+        };
+        let syntax: syn::File = syn::parse_file(code).expect("parse");
+        let mut v = ModuleVisitor::new("user", scope, Some("my_crate".to_owned()));
+        v.visit_file(&syntax);
+        v.references
+            .into_all()
+            .filter(|r| r.is_relative() || r.is_from_crate("my_crate"))
+            .map(|r| r.to_path_string())
+            .collect()
+    }
+
+    fn edition_2018() -> TargetScope {
+        TargetScope::default()
+    }
+
+    fn edition_2015() -> TargetScope {
+        TargetScope {
+            edition_2015: true,
+            ..TargetScope::default()
+        }
+    }
+
+    #[test_case("use core::fmt::Debug;"; "use item")]
+    #[test_case("use core::fmt::*;"; "glob")]
+    #[test_case("use core::{fmt::Debug, mem};"; "group")]
+    #[test_case("use {core::fmt::Debug};"; "use item that starts with braces")]
+    #[test_case("use ::core::fmt::Debug;"; "use item behind a leading colon")]
+    #[test_case("use ::{core::fmt::Debug};"; "braces behind a leading colon")]
+    #[test_case("use ::error::E;"; "leading colon before a name that is no known crate")]
+    #[test_case("use ::child::X;"; "leading colon before a child module")]
+    #[test_case("fn g(_: &dyn core::fmt::Debug) {}"; "trait object")]
+    #[test_case("fn g(_: &dyn ::core::fmt::Debug) {}"; "trait object behind a leading colon")]
+    #[test_case("fn g(_: core::time::Duration) {}"; "type")]
+    #[test_case("fn g() { core::mem::drop(1); }"; "expression")]
+    #[test_case("fn g(x: S) { let core::ops::Bound::Included(_) = x; }"; "pattern")]
+    #[test_case("fn g() { ::child::f(); }"; "expression behind a leading colon")]
+    #[test_case("fn g() { ::error::make!(); }"; "macro name behind a leading colon")]
+    #[test_case("fn g() { println!(\"{}\", core::mem::size_of::<u8>()) }"; "macro argument")]
+    #[test_case("fn g() { println!(\"{}\", ::core::mem::size_of::<u8>()) }"; "macro argument behind a leading colon")]
+    #[test_case("#[command(value = core::mem::X)] struct S;"; "attribute argument")]
+    #[test_case("#[command(value = ::error::X)] struct S;"; "attribute argument behind a leading colon")]
+    #[test_case("use std::error; fn g(_: &dyn error::Error) {}"; "external import in place")]
+    #[test_case("use std::error; use error::Error;"; "external import in a use item")]
+    #[test_case("use std::{error, fmt}; fn g(_: &dyn error::Error) {}"; "external import from a group")]
+    #[test_case("use std::fmt as error; fn g(_: &dyn error::Debug) {}"; "external import under an alias")]
+    #[test_case("use std::error; fn g() { info!(error::Error) }"; "external import in a macro argument")]
+    #[test_case("macro_rules! error { () => {} } pub(crate) use error;"; "lone name of a macro")]
+    #[test_case("macro_rules! warn_ { () => {} } pub(crate) use {warn_ as warn, error};"; "lone names in braces")]
+    #[test_case("pub(crate) use error;"; "lone name of a macro defined above the module")]
+    #[test_case("use super::*; macro_rules! error { () => {} } pub(crate) use error;"; "lone name of a macro beside a glob")]
+    fn crate_import_or_macro_named_like_a_top_level_module_is_external(code: &str) {
+        assert_eq!(
+            paths_in_user(&edition_2018(), code)
+                .into_iter()
+                .filter(|path| path != "crate::*")
+                .collect::<Vec<_>>(),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test_case("use child::X;", &["crate::user::child::X"]; "child module")]
+    #[test_case("fn g() { child::f(); }", &["crate::user::child::f"]; "child module in place")]
+    #[test_case("use super::*; fn g(_: error::E) {}", &["crate::*", "crate::error::E"]; "in place after a glob")]
+    #[test_case("use super::*; use error::E;", &["crate::*", "crate::error::E"]; "use item after a glob")]
+    #[test_case("use super::*; use error as e;", &["crate::*", "crate::error as e"]; "lone name after a glob")]
+    #[test_case("use super::*; fn g(_: core::Mine) {}", &["crate::*", "crate::core::Mine"]; "crate name in place after a super glob")]
+    #[test_case("use crate::*; fn g(_: core::Mine) {}", &["crate::*", "crate::core::Mine"]; "crate name in place after a crate glob")]
+    #[test_case("use crate::{log::X, *}; fn g() { p!(core::Mine) }", &["crate::{log::X, *}", "crate::core::Mine"]; "crate name in a macro argument after a glob in a group")]
+    #[test_case("use crate::core; fn g(_: core::Mine) {}", &["crate::core", "crate::core::Mine"]; "crate name imported from the root")]
+    #[test_case("use crate::log::error; use error::E;", &["crate::log::error", "crate::log::error::E"]; "import leads a use item")]
+    #[test_case("use ::my_crate::a::X;", &["my_crate::a::X"]; "library behind a leading colon")]
+    #[test_case("fn g() { ::my_crate::a::f(); p!(::my_crate::a::X) }", &["my_crate::a::f", "my_crate::a::X"]; "library in place behind a leading colon")]
+    #[test_case("use my_crate::a::X;", &["my_crate::a::X"]; "library beside a module of its name")]
+    #[test_case("use my_crate; use my_crate::a::X; fn g() { X::new(); }", &["my_crate", "my_crate::a::X", "my_crate::a::X::new"]; "import from the library after its lone name")]
+    #[test_case("use my_crate::{self, a::X}; use my_crate::b::Y; fn g() { Y::new(); }", &["my_crate::{self, a::X}", "my_crate::b::Y", "my_crate::b::Y::new"]; "import from the library after its self import")]
+    #[test_case("use my_crate::my_crate; fn g(_: my_crate::X) {}", &["my_crate::my_crate", "my_crate::X"]; "library after an import of its macro of the same name")]
+    #[test_case("use my_crate::{my_crate, a::X}; fn g(_: my_crate::Y) {}", &["my_crate::{my_crate, a::X}", "my_crate::Y"]; "library after a group with its macro of the same name")]
+    #[test_case("use crate as my_crate; fn g() { my_crate::f(); }", &["my_crate::f"]; "library name given to the crate itself")]
+    fn module_or_library_in_scope_is_internal(code: &str, expected: &[&str]) {
+        assert_eq!(paths_in_user(&edition_2018(), code), expected);
+    }
+
+    #[test_case("use std::io::*; fn g(_: core::Mine) {}"; "external glob")]
+    #[test_case("use crate::log::*; fn g(_: core::Mine) {}"; "glob of a module")]
+    #[test_case("fn f() { use super::*; } fn g(_: core::Mine) {}"; "glob inside a function")]
+    #[test_case("use super::*; use core::fmt::Debug;"; "use item")]
+    fn only_a_glob_of_the_root_in_place_beats_a_crate(code: &str) {
+        let paths = paths_in_user(&edition_2018(), code);
+        assert!(
+            !paths.iter().any(|path| path.starts_with("crate::core")),
+            "{paths:?}"
+        );
+    }
+
+    #[test]
+    fn library_reads_its_own_name_as_the_module() {
+        let library = TargetScope {
+            is_library: true,
+            ..TargetScope::default()
+        };
+        let paths = paths_in_user(&library, "use super::*; fn g(_: my_crate::X) {}");
+        assert_eq!(paths, ["crate::*", "crate::my_crate::X"]);
+    }
+
+    #[test_case("use error::E;", &["crate::error::E"]; "use item")]
+    #[test_case("use ::error::E;", &["crate::error::E"]; "use item behind a leading colon")]
+    #[test_case("use ::{error::E, core::Mine};", &["crate::error::E", "crate::core::Mine"]; "braces behind a leading colon")]
+    #[test_case("use error as e;", &["crate::error as e"]; "lone name")]
+    #[test_case("use core::Mine;", &["crate::core::Mine"]; "module named like a crate")]
+    #[test_case("fn g(_: ::error::E) {}", &["crate::error::E"]; "in place behind a leading colon")]
+    #[test_case("fn g() { p!(::error::E) }", &["crate::error::E"]; "macro argument behind a leading colon")]
+    #[test_case("use super::*; fn g(_: error::E) {}", &["crate::*", "crate::error::E"]; "in place after a glob")]
+    #[test_case("fn g(_: &dyn core::fmt::Debug) {}", &[]; "crate in place")]
+    #[test_case("use std::error; fn g(_: &dyn error::Error) {}", &[]; "external import in place")]
+    fn edition_2015_starts_use_items_and_global_paths_at_the_root(code: &str, expected: &[&str]) {
+        assert_eq!(paths_in_user(&edition_2015(), code), expected);
+    }
+
+    // `child` is a module, so the path counts exactly when the `::` before it
+    // continues a path instead of starting one.
+    #[test_case("::child::X", false; "first token")]
+    #[test_case("a, ::child::X", false; "after a comma")]
+    #[test_case("const A: ::child::X", false; "after a type colon")]
+    #[test_case("_ => ::child::X", false; "after a fat arrow")]
+    #[test_case("fn f() -> ::child::X", false; "after a return arrow")]
+    #[test_case("fn f() {} ::child::x()", false; "after a block")]
+    #[test_case("(::child::X)", false; "inside a group")]
+    #[test_case("child::X", true; "no leading colon")]
+    #[test_case("$($path)*::child::X", true; "after a macro repetition")]
+    #[test_case("[<a b>]::child::X", true; "after pasted identifiers")]
+    fn leading_colon_is_told_apart_in_tokens(code: &str, counts: bool) {
+        let mut v = visitor_with_children(&["child"]);
+        v.extract_paths_from_tokens(&tokens(code));
+        assert_eq!(!v.references.value_refs.is_empty(), counts);
     }
 
     // --- Path-prefix splitting ---
@@ -1601,8 +2018,7 @@ mod tests {
             .collect();
         ModuleVisitor::new(
             "test_mod",
-            children,
-            HashSet::new(),
+            scope(children, HashSet::new()),
             Some("myapp".to_owned()),
         )
     }
@@ -1618,7 +2034,7 @@ mod tests {
     /// Token-stream entry point (macro arguments, attribute values).
     fn via_tokens(path: &str) -> Option<String> {
         agreement_visitor()
-            .build_reference_from_segments(&segments(path))
+            .build_reference_from_segments(&segments(path), false)
             .map(|r| r.to_path_string())
     }
 
@@ -1657,7 +2073,7 @@ mod tests {
 
         assert!(v.build_reference(&parsed, Position::InPlace).is_none());
         assert!(
-            v.build_reference_from_segments(&segments("super::super"))
+            v.build_reference_from_segments(&segments("super::super"), false)
                 .is_none()
         );
     }

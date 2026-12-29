@@ -21,6 +21,7 @@ crate::constants::{PATH_QUALIFIER_CRATE, PATH_QUALIFIER_SELF, PATH_QUALIFIER_SUP
 crate::parser::*
 crate::parser::visitor::*
 crate::parser::visitor::ModuleVisitor
+crate::parser::visitor::{ModuleScope, TargetScope}
 crate::reference::GroupItem
 crate::reference::GroupItem::Aliased
 crate::reference::GroupItem::Glob

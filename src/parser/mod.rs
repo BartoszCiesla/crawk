@@ -20,6 +20,7 @@ use tracing::info;
 
 use crate::reference::TypeReference;
 use visitor::ModuleVisitor;
+pub(crate) use visitor::{ModuleScope, TargetScope};
 
 /// Errors that can occur while reading or parsing a Rust source file.
 ///
@@ -122,6 +123,8 @@ impl CrateAnalyzer {
     /// For example, if parsing `glob_patterns::utilities` from `glob_patterns.rs`,
     /// `inline_scope` would be `["utilities"]`.
     ///
+    /// `scope` holds the module names that can lead a path in `module`.
+    ///
     /// On success returns a borrow of the references stored for `module`, so the
     /// caller can inspect them without copying the collection.
     pub(crate) fn parse_file(
@@ -129,26 +132,18 @@ impl CrateAnalyzer {
         module: impl Into<String>,
         path: &Path,
         inline_scope: &[String],
-        children: HashSet<String>,
-        root_children: HashSet<String>,
+        scope: ModuleScope,
         cache: &mut ParseCache,
     ) -> Result<&[TypeReference]> {
         let syntax: Rc<File> = cache.get_or_read(path)?;
 
         let module = module.into();
-        let mut visitor = ModuleVisitor::new(
-            module.clone(),
-            children,
-            root_children,
-            self.crate_name.clone(),
-        );
+        let mut visitor = ModuleVisitor::new(module.clone(), scope, self.crate_name.clone());
 
         if inline_scope.is_empty() {
             visitor.visit_file(&syntax);
         } else if let Some(items) = descend_inline_module(&syntax.items, inline_scope) {
-            for item in items {
-                visitor.visit_item(item);
-            }
+            visitor.visit_items(items);
         } else {
             return Err(AnalyzerError::InlineModuleNotFound {
                 path: path.to_path_buf(),
@@ -237,7 +232,7 @@ mod tests {
 
     fn parse_use(code: &str) -> Vec<TypeReference> {
         let syntax: File = syn::parse_file(code).unwrap();
-        let mut visitor = ModuleVisitor::new("", HashSet::new(), HashSet::new(), None);
+        let mut visitor = ModuleVisitor::new("", ModuleScope::default(), None);
         visitor.visit_file(&syntax);
         visitor.references.into_all().collect()
     }
@@ -455,7 +450,7 @@ mod tests {
         // Test resolution of self:: in a nested module
         let code = "use self::submodule::Type;";
         let syntax: File = syn::parse_file(code).unwrap();
-        let mut visitor = ModuleVisitor::new("utils::parser", HashSet::new(), HashSet::new(), None);
+        let mut visitor = ModuleVisitor::new("utils::parser", ModuleScope::default(), None);
         visitor.visit_file(&syntax);
 
         let uses = &visitor.references.use_statements;
@@ -472,7 +467,7 @@ mod tests {
         // Test resolution of super:: in a nested module
         let code = "use super::sibling::Type;";
         let syntax: File = syn::parse_file(code).unwrap();
-        let mut visitor = ModuleVisitor::new("utils::parser", HashSet::new(), HashSet::new(), None);
+        let mut visitor = ModuleVisitor::new("utils::parser", ModuleScope::default(), None);
         visitor.visit_file(&syntax);
 
         let uses = &visitor.references.use_statements;
@@ -486,7 +481,7 @@ mod tests {
         // Test resolution of super::super:: in a deeply nested module
         let code = "use super::super::ancestor::Type;";
         let syntax: File = syn::parse_file(code).unwrap();
-        let mut visitor = ModuleVisitor::new("a::b::c", HashSet::new(), HashSet::new(), None);
+        let mut visitor = ModuleVisitor::new("a::b::c", ModuleScope::default(), None);
         visitor.visit_file(&syntax);
 
         let uses = &visitor.references.use_statements;
@@ -500,7 +495,7 @@ mod tests {
         // Test that resolution works with grouped imports
         let code = "use self::{foo, bar::Baz};";
         let syntax: File = syn::parse_file(code).unwrap();
-        let mut visitor = ModuleVisitor::new("utils", HashSet::new(), HashSet::new(), None);
+        let mut visitor = ModuleVisitor::new("utils", ModuleScope::default(), None);
         visitor.visit_file(&syntax);
 
         let uses = &visitor.references.use_statements;
@@ -514,7 +509,7 @@ mod tests {
         // Test that resolution works with glob imports
         let code = "use self::submodule::*;";
         let syntax: File = syn::parse_file(code).unwrap();
-        let mut visitor = ModuleVisitor::new("utils", HashSet::new(), HashSet::new(), None);
+        let mut visitor = ModuleVisitor::new("utils", ModuleScope::default(), None);
         visitor.visit_file(&syntax);
 
         let uses = &visitor.references.use_statements;
@@ -529,7 +524,7 @@ mod tests {
         // Test that resolution works with aliased imports
         let code = "use self::submodule::Type as MyType;";
         let syntax: File = syn::parse_file(code).unwrap();
-        let mut visitor = ModuleVisitor::new("utils", HashSet::new(), HashSet::new(), None);
+        let mut visitor = ModuleVisitor::new("utils", ModuleScope::default(), None);
         visitor.visit_file(&syntax);
 
         let uses = &visitor.references.use_statements;
@@ -551,7 +546,7 @@ mod tests {
             }
         ";
         let syntax: File = syn::parse_file(code).unwrap();
-        let mut visitor = ModuleVisitor::new("utils::parser", HashSet::new(), HashSet::new(), None);
+        let mut visitor = ModuleVisitor::new("utils::parser", ModuleScope::default(), None);
         visitor.visit_file(&syntax);
 
         assert!(visitor.references.value_refs.len() >= 2);
@@ -581,8 +576,7 @@ mod tests {
                 "mod",
                 Path::new("/nonexistent/file.rs"),
                 &[],
-                HashSet::new(),
-                HashSet::new(),
+                ModuleScope::default(),
                 &mut cache,
             )
             .unwrap_err();
@@ -596,14 +590,7 @@ mod tests {
         let mut analyzer = CrateAnalyzer::new(Some("test"));
         let mut cache = ParseCache::new();
         let err = analyzer
-            .parse_file(
-                "mod",
-                f.path(),
-                &[],
-                HashSet::new(),
-                HashSet::new(),
-                &mut cache,
-            )
+            .parse_file("mod", f.path(), &[], ModuleScope::default(), &mut cache)
             .unwrap_err();
         assert!(matches!(err, AnalyzerError::Parse { .. }));
     }
@@ -620,8 +607,7 @@ mod tests {
                 "test::missing",
                 f.path(),
                 &["missing".to_owned()],
-                HashSet::new(),
-                HashSet::new(),
+                ModuleScope::default(),
                 &mut cache,
             )
             .unwrap_err();
@@ -639,14 +625,7 @@ mod tests {
         let mut analyzer = CrateAnalyzer::new(Some("test"));
         let mut cache = ParseCache::new();
         let refs = analyzer
-            .parse_file(
-                "mod",
-                f.path(),
-                &[],
-                HashSet::new(),
-                HashSet::new(),
-                &mut cache,
-            )
+            .parse_file("mod", f.path(), &[], ModuleScope::default(), &mut cache)
             .unwrap();
 
         let paths: Vec<String> = refs.iter().map(TypeReference::to_path_string).collect();
@@ -670,14 +649,7 @@ mod tests {
         let mut analyzer = CrateAnalyzer::new(Some("test"));
         let mut cache = ParseCache::new();
         let refs = analyzer
-            .parse_file(
-                "",
-                f.path(),
-                &[],
-                HashSet::new(),
-                HashSet::new(),
-                &mut cache,
-            )
+            .parse_file("", f.path(), &[], ModuleScope::default(), &mut cache)
             .unwrap();
 
         let paths: Vec<String> = refs.iter().map(TypeReference::to_path_string).collect();
@@ -692,14 +664,7 @@ mod tests {
         let mut analyzer = CrateAnalyzer::new(Some("test"));
         let mut cache = ParseCache::new();
         let returned: Vec<String> = analyzer
-            .parse_file(
-                "mod",
-                f.path(),
-                &[],
-                HashSet::new(),
-                HashSet::new(),
-                &mut cache,
-            )
+            .parse_file("mod", f.path(), &[], ModuleScope::default(), &mut cache)
             .unwrap()
             .iter()
             .map(TypeReference::to_path_string)
@@ -725,14 +690,7 @@ mod tests {
 
         for _ in 0..2 {
             analyzer
-                .parse_file(
-                    "mod",
-                    f.path(),
-                    &[],
-                    HashSet::new(),
-                    HashSet::new(),
-                    &mut cache,
-                )
+                .parse_file("mod", f.path(), &[], ModuleScope::default(), &mut cache)
                 .unwrap();
         }
 
@@ -756,14 +714,7 @@ mod tests {
         let mut analyzer = CrateAnalyzer::new(crate_name);
         let mut cache = ParseCache::new();
         analyzer
-            .parse_file(
-                "main",
-                f.path(),
-                &[],
-                HashSet::new(),
-                HashSet::new(),
-                &mut cache,
-            )
+            .parse_file("main", f.path(), &[], ModuleScope::default(), &mut cache)
             .unwrap();
 
         let paths: Vec<String> = analyzer
@@ -789,7 +740,16 @@ mod tests {
         let mut cache = ParseCache::new();
         let children = HashSet::from(["kid".to_owned()]);
         analyzer
-            .parse_file("user", f.path(), &[], children, HashSet::new(), &mut cache)
+            .parse_file(
+                "user",
+                f.path(),
+                &[],
+                ModuleScope {
+                    children,
+                    ..ModuleScope::default()
+                },
+                &mut cache,
+            )
             .unwrap();
 
         let paths: Vec<String> = analyzer
@@ -808,14 +768,7 @@ mod tests {
         let mut analyzer = CrateAnalyzer::new(Some("test"));
         let mut cache = ParseCache::new();
         let err = analyzer
-            .parse_file(
-                "mod",
-                f.path(),
-                &[],
-                HashSet::new(),
-                HashSet::new(),
-                &mut cache,
-            )
+            .parse_file("mod", f.path(), &[], ModuleScope::default(), &mut cache)
             .unwrap_err();
         assert!(matches!(
             err,

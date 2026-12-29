@@ -19,7 +19,9 @@ crate::cache::ParseSourceError::Io
 crate::cache::ParseSourceError::Parse
 crate::cache::ParseSourceError::TooLarge
 crate::parser::*
+crate::parser::visitor::ModuleScope
 crate::parser::visitor::ModuleVisitor
+crate::parser::visitor::TargetScope
 crate::reference::GroupItem
 crate::reference::GroupItem::Nested
 crate::reference::PathPrefix

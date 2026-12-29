@@ -147,8 +147,9 @@ first segment is:
 - `crate`, `self` or `super`;
 - the name of a **direct child module** of the current module
   (`use child::Item`, the 2018-edition relative form);
-- the name of a **top-level module** of the crate (`sibling::Item`, the
-  2015-edition form, which is common under `use super::*;` in test modules);
+- the name of a **top-level module** of the crate (`sibling::Item`, common under
+  `use super::*;` in test modules), unless the name means something else there;
+  see [below](#a-top-level-module-or-something-else);
 - the **crate name of the library**. That is how a binary or test target
   reaches into the library, in a `use` item or in a path written out in place
   (`use crawk::Analyzer`, `.map(crawk::ModuleInfo::target)`). It is the name of
@@ -161,10 +162,38 @@ first segment is:
 Written out in place, these three names count only in a path of at least two
 segments. A lone identifier is a local variable, a parameter, a function or a
 macro — `let child = …; child.len()`, `child()`, `format!` — never a module,
-even when it is spelled like one. A `use` item is different: it names a module
-even with one segment, so `use child as c;` counts.
+even when it is spelled like one. A `use` item is different: it can name a module
+with one segment, so `use child as c;` counts.
 
 Everything else — `std::`, `serde::`, other workspace crates — is dropped.
+
+#### A top-level module or something else
+
+A crate, an import or a macro can share its name with a top-level module: a
+crate with its own `mod error` still writes `use std::error;`. The name is then
+read as rustc reads it, by the edition of the target (cargo's, so
+`[[bin]] edition = "…"` counts). The first rule that fits decides:
+
+1. Behind a **leading `::`** (`use ::core::fmt;`, `::core::mem::swap`) stands a
+   crate, never a module. Only the library's own name is internal there. In
+   edition 2015 such a path starts at the crate root, so a top-level module
+   counts too.
+2. In a **`use` item of edition 2015** the name is the top-level module.
+3. An **import** of the name wins, wherever it leads: after `use std::error;`,
+   `error::Error` is external, and after `use crate::log::error;`, `error::E` is
+   `crate::log::error::E`.
+4. The **library's crate name** in a binary or test is the library.
+5. A **known crate** wins: `std`, `core`, `proc_macro` in a proc-macro crate, and
+   the package's dependencies except build dependencies, under the names source
+   uses (`rename` and `[lib] name` included). The exception is a path written in
+   place in a module that globs the crate root (`use crate::*;`, or `use super::*;`
+   right below the root): there rustc takes the module.
+6. Otherwise it is the **top-level module**, except for a lone name in a `use`
+   item. `use error;` counts only when the module has a glob import that can have
+   brought `error` in and defines no `macro_rules! error` itself; without them the
+   item re-exports a macro.
+
+A child module comes before rules 2–6.
 
 ### Normalization
 
@@ -185,8 +214,8 @@ as well as in macro and attribute arguments: after `use crate::version;`, both
 (`use crate::{a::b, version::{self, NAME}};`) work the same way, and so does an
 imported type: after `use crate::shapes::Circle;`, `Circle::new()` yields
 `crate::shapes::Circle::new`. A lone imported name adds nothing to its `use`
-item. When a name is both imported and a child or top-level module, the module
-wins.
+item. When a name is both imported and a child module, the module wins; an import
+wins over a top-level module.
 
 The resolved path can reach further than the import. After `use crate::x::io;`,
 `io::util::read()` is an edge to `x::io::util`, next to the one to `x::io`.
@@ -268,7 +297,12 @@ path. It misses:
   function, `io::stdin()` in a later one reads as `crate::x::io::stdin`, even if
   that function has its own `use std::io;`. The API name is then wrong, and if
   the path happens to match a child of the imported module, so is the edge. A
-  path written above its `use` item does not resolve;
+  `use std::error;` inside one function likewise hides a top-level `error` in the
+  rest of the module. A path written above its `use` item does not resolve, or
+  reads as the top-level module of that name;
+- **what a glob brings in**: globs are not followed. With a top-level module
+  `core`, `core::Mine` after `use super::*;` two levels below the root reads as the
+  crate `core`, even when the parent module globs the root itself;
 - **conditional compilation**: every `cfg` branch counts except `cfg(test)`
   modules, so a platform- or feature-gated edge is always present;
 - **`#[path]` modules**: not discovered; see [Discovery](#discovery);

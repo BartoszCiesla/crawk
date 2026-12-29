@@ -16,7 +16,9 @@ crate::cache::ParseSourceError
 crate::cache::ParseSourceError::Io
 crate::cache::ParseSourceError::Parse
 crate::cache::ParseSourceError::TooLarge
+crate::parser::visitor::ModuleScope
 crate::parser::visitor::ModuleVisitor
+crate::parser::visitor::TargetScope
 crate::reference::TypeReference
 crate::utils::descend_inline_module
 

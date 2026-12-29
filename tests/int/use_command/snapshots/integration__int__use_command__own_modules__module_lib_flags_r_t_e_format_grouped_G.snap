@@ -86,6 +86,8 @@ analyzer
  - crate::module_path::target_root
  - crate::parser::CrateAnalyzer
  - crate::parser::CrateAnalyzer::new
+ - crate::parser::ModuleScope
+ - crate::parser::TargetScope
  - crate::reference::GroupItem
  - crate::reference::GroupItem::Aliased
  - crate::reference::GroupItem::Glob
@@ -254,7 +256,9 @@ parser
  - crate::cache::ParseSourceError::Io
  - crate::cache::ParseSourceError::Parse
  - crate::cache::ParseSourceError::TooLarge
+ - crate::parser::visitor::ModuleScope
  - crate::parser::visitor::ModuleVisitor
+ - crate::parser::visitor::TargetScope
  - crate::reference::TypeReference
  - crate::utils::descend_inline_module
 parser::tests
@@ -262,7 +266,9 @@ parser::tests
  - crate::cache::MAX_FILE_BYTES
  - crate::parser::AnalyzerError
  - crate::parser::CrateAnalyzer
+ - crate::parser::ModuleScope
  - crate::parser::Result
+ - crate::parser::TargetScope
  - crate::reference::GroupItem
  - crate::reference::GroupItem::Nested
  - crate::reference::PathPrefix
@@ -288,7 +294,9 @@ parser::visitor
  - crate::reference::TypeReference::new
 parser::visitor::tests
  - crate::parser::visitor::CollectedReferences
+ - crate::parser::visitor::ModuleScope
  - crate::parser::visitor::ModuleVisitor
+ - crate::parser::visitor::TargetScope
  - crate::parser::visitor::resolve_reference
 reference
  - crate::constants::PATH_QUALIFIER_SELF

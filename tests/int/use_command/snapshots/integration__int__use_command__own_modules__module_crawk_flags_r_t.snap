@@ -106,10 +106,11 @@ crate::module_path::{is_in_subtree, library_module_name, path_below, split_paren
 crate::module_path::{is_in_subtree, parent_module}
 crate::module_path::{split_parent, target_root}
 crate::parser::*
-crate::parser::CrateAnalyzer
 crate::parser::CrateAnalyzer::new
 crate::parser::visitor::*
 crate::parser::visitor::ModuleVisitor
+crate::parser::visitor::{ModuleScope, TargetScope}
+crate::parser::{CrateAnalyzer, ModuleScope, TargetScope}
 crate::reference::*
 crate::reference::GroupItem
 crate::reference::GroupItem::Aliased

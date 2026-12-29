@@ -113,8 +113,12 @@ crate::module_path::target_root
 crate::parser::*
 crate::parser::CrateAnalyzer
 crate::parser::CrateAnalyzer::new
+crate::parser::ModuleScope
+crate::parser::TargetScope
 crate::parser::visitor::*
+crate::parser::visitor::ModuleScope
 crate::parser::visitor::ModuleVisitor
+crate::parser::visitor::TargetScope
 crate::reference::*
 crate::reference::GroupItem
 crate::reference::GroupItem::Aliased

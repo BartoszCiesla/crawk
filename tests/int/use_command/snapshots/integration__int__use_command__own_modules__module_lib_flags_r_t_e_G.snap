@@ -106,9 +106,13 @@ crate::module_path::target_root
 crate::parser::AnalyzerError
 crate::parser::CrateAnalyzer
 crate::parser::CrateAnalyzer::new
+crate::parser::ModuleScope
 crate::parser::Result
+crate::parser::TargetScope
 crate::parser::visitor::CollectedReferences
+crate::parser::visitor::ModuleScope
 crate::parser::visitor::ModuleVisitor
+crate::parser::visitor::TargetScope
 crate::parser::visitor::resolve_reference
 crate::reference::GroupItem
 crate::reference::GroupItem::Aliased

@@ -14,6 +14,7 @@ crate::cache::ParseSourceError::Parse
 crate::cache::ParseSourceError::TooLarge
 crate::cache::{ParseCache, ParseSourceError}
 crate::parser::visitor::ModuleVisitor
+crate::parser::visitor::{ModuleScope, TargetScope}
 crate::reference::TypeReference
 crate::utils::descend_inline_module
 
