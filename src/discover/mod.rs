@@ -177,6 +177,15 @@ pub enum CrateInfoError {
         source: std::io::Error,
     },
 
+    /// Failed to resolve a file or directory to its canonical path.
+    #[error("Failed to canonicalize path '{path}': {source}")]
+    Canonicalize {
+        /// The file or directory that could not be canonicalized.
+        path: PathBuf,
+        /// The underlying IO error.
+        source: std::io::Error,
+    },
+
     /// The source file exceeds the maximum allowed size and was not parsed.
     ///
     /// Mirrors the analyzer's own `FileTooLarge` so the discovery path enforces the
@@ -506,7 +515,7 @@ impl CrateInfo {
     ///
     /// # Errors
     ///
-    /// Returns [`CrateInfoError::FileRead`] if canonicalization fails.
+    /// Returns [`CrateInfoError::Canonicalize`] if canonicalization fails.
     pub(super) fn canonical_dir(&self, dir: &Path) -> Result<PathBuf> {
         if let Some(cached) = self.resolve_cache.borrow().canonical_dirs.get(dir) {
             return Ok(cached.clone());
@@ -514,7 +523,7 @@ impl CrateInfo {
 
         let canonical = dir
             .canonicalize()
-            .map_err(|source| CrateInfoError::FileRead {
+            .map_err(|source| CrateInfoError::Canonicalize {
                 path: dir.to_path_buf(),
                 source,
             })?;

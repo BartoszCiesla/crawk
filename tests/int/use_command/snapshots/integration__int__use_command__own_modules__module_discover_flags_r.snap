@@ -17,8 +17,8 @@ crate::cache::ParseSourceError::TooLarge
 crate::cache::{ParseCache, ParseSourceError}
 crate::constants::LIB_ROOT
 crate::constants::{BIN_ROOT_PREFIX, MODULE_FILE_NAME, TEST_ROOT_PREFIX}
+crate::discover::CrateInfoError::Canonicalize
 crate::discover::CrateInfoError::EmptyModulePath
-crate::discover::CrateInfoError::FileRead
 crate::discover::CrateInfoError::InvalidModuleSegment
 crate::discover::CrateInfoError::ModuleNotFound
 crate::discover::CrateInfoError::NoCrateRoot

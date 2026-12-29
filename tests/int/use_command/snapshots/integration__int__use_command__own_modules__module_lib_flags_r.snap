@@ -27,8 +27,8 @@ crate::discover::CrateInfo
 crate::discover::CrateInfo::get_module_tree_for_file
 crate::discover::CrateInfo::new
 crate::discover::CrateInfoError
+crate::discover::CrateInfoError::Canonicalize
 crate::discover::CrateInfoError::EmptyModulePath
-crate::discover::CrateInfoError::FileRead
 crate::discover::CrateInfoError::InvalidModuleSegment
 crate::discover::CrateInfoError::ModuleNotFound
 crate::discover::CrateInfoError::NoCrateRoot

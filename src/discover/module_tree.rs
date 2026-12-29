@@ -323,14 +323,14 @@ impl CrateInfo {
     /// # Errors
     ///
     /// Returns [`CrateInfoError::PathTraversal`] if the resolved path escapes the root,
-    /// or [`CrateInfoError::FileRead`] if canonicalization fails.
+    /// or [`CrateInfoError::Canonicalize`] if canonicalization fails.
     fn check_within_canonical_root(path: &Path, canonical_root: &Path) -> Result<()> {
-        let canonical_path = path
-            .canonicalize()
-            .map_err(|source| CrateInfoError::FileRead {
-                path: path.to_path_buf(),
-                source,
-            })?;
+        let canonical_path =
+            path.canonicalize()
+                .map_err(|source| CrateInfoError::Canonicalize {
+                    path: path.to_path_buf(),
+                    source,
+                })?;
         if canonical_path.starts_with(canonical_root) {
             Ok(())
         } else {
@@ -1413,6 +1413,23 @@ mod tests {
     }
 
     #[test]
+    fn check_within_root_reports_canonicalize_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let missing = root.join("gone.rs");
+
+        let err = CrateInfo::check_within_canonical_root(&missing, &root).unwrap_err();
+
+        assert!(
+            matches!(&err, CrateInfoError::Canonicalize { path, .. } if *path == missing),
+            "{err:?}"
+        );
+        let message = err.to_string();
+        let expected = format!("Failed to canonicalize path '{}': ", missing.display());
+        assert!(message.starts_with(&expected), "{message}");
+    }
+
+    #[test]
     fn resolve_module_parts_empty_parts_returns_none() {
         let dir = tempfile::tempdir().unwrap();
         let mut cache = ParseCache::new();
@@ -1894,6 +1911,53 @@ mod tests {
         assert_eq!(
             info.canonical_dir(&src_dir).unwrap(),
             src_dir.canonicalize().unwrap()
+        );
+    }
+
+    /// A failure is not memoized, so a directory that shows up later resolves.
+    #[test]
+    fn canonical_dir_reports_canonicalize_error() {
+        let info = fixture_crate_info();
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("src");
+
+        let err = info.canonical_dir(&missing).unwrap_err();
+
+        assert!(
+            matches!(&err, CrateInfoError::Canonicalize { path, .. } if *path == missing),
+            "{err:?}"
+        );
+        assert_eq!(info.canonical_dir_count(), 0);
+
+        fs::create_dir(&missing).unwrap();
+        assert!(info.canonical_dir(&missing).is_ok());
+    }
+
+    /// An inline module resolves from the parse cache, so when its file is gone
+    /// from disk the containment check is the first to notice: nothing was read.
+    #[test]
+    fn resolve_module_reports_canonicalize_error_for_deleted_file() {
+        let dir = tempfile::tempdir().unwrap();
+        write_files(
+            dir.path(),
+            &[
+                (
+                    "Cargo.toml",
+                    "[package]\nname = \"scratch\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+                ),
+                ("src/lib.rs", "pub mod a {}\npub mod b {}\n"),
+            ],
+        );
+        let info = CrateInfo::new(dir.path()).unwrap();
+        let mut cache = ParseCache::new();
+        let lib_file = info.resolve_module("a", &mut cache).unwrap();
+        fs::remove_file(&lib_file).unwrap();
+
+        let err = info.resolve_module("b", &mut cache).unwrap_err();
+
+        assert!(
+            matches!(&err, CrateInfoError::Canonicalize { path, .. } if *path == lib_file),
+            "{err:?}"
         );
     }
 }
