@@ -898,7 +898,12 @@ impl Analyzer {
         target_scope: &Rc<TargetScope>,
     ) -> Result<()> {
         for module in modules {
-            let root_path = &file_root[module.source()];
+            let root_path = file_root.get(module.source()).ok_or_else(|| {
+                Self::analysis_failed(
+                    &module,
+                    "no file root recorded for the source file".to_owned(),
+                )
+            })?;
             let inline_scope =
                 Self::compute_inline_scope(&Self::resolvable_path(&module), root_path);
 
@@ -933,14 +938,7 @@ impl Analyzer {
                 scope,
                 &mut self.parse_cache,
             ) {
-                Err(e) => {
-                    error!("Error while analyzing module '{}': {e}", module.path());
-                    return Err(AnalysisError::ModuleAnalysisFailed {
-                        module_path: module.path().to_owned(),
-                        file: module.source().to_path_buf(),
-                        message: e.to_string(),
-                    });
-                }
+                Err(e) => return Err(Self::analysis_failed(&module, e.to_string())),
                 Ok(type_list) => {
                     for reference in type_list {
                         debug!("Found reference: {}", reference.to_path_string());
@@ -949,6 +947,22 @@ impl Analyzer {
             }
         }
         Ok(())
+    }
+
+    /// Logs that `module` could not be analysed and builds the error for it.
+    ///
+    /// Logged here because [`dependency_graph`](Self::dependency_graph) skips a
+    /// failed target with no more than an `info!` line.
+    fn analysis_failed(module: &ModuleInfo, message: String) -> AnalysisError {
+        error!(
+            "Error while analyzing module '{}': {message}",
+            module.path()
+        );
+        AnalysisError::ModuleAnalysisFailed {
+            module_path: module.path().to_owned(),
+            file: module.source().to_path_buf(),
+            message,
+        }
     }
 
     /// Transform parsed references: expand groups and resolve globs per the given options.
@@ -1586,5 +1600,29 @@ mod tests {
     fn build_children_map_skips_the_root_module() {
         let map = Analyzer::build_children_map(&[module(""), module("cli")]);
         assert_eq!(map.get(""), Some(&HashSet::from(["cli".to_owned()])));
+    }
+
+    // --- parse_all_modules ---
+
+    #[test]
+    fn a_module_without_a_file_root_is_an_error() {
+        let mut analyzer = Analyzer::new(env!("CARGO_MANIFEST_DIR"))
+            .expect("crawk's own crate root should be valid");
+        let target_scope = Rc::new(analyzer.target_scope(None));
+
+        let error = analyzer
+            .parse_all_modules(
+                vec![module("cli")],
+                &HashMap::new(),
+                &HashMap::new(),
+                &target_scope,
+            )
+            .unwrap_err();
+
+        assert_eq!(
+            error.to_string(),
+            "Error analyzing module 'cli' (file 'src/lib.rs'): \
+             no file root recorded for the source file"
+        );
     }
 }
