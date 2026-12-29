@@ -294,7 +294,9 @@ Things that follow from this table:
 
 - **`use -r` and `deps` can disagree.** `use` prints references (`crate::graph::Cycle`),
   `deps` prints edges (`rules::eval -> graph`). `use` without `-e` also shows a
-  grouped import as one line. And `use` analyzes the library target unless you
+  grouped import as one line, unless the braces come first: the items of
+  `use {crate::a::X, crate::b::Y};` share no path, so each gets its own line.
+  And `use` analyzes the library target unless you
   name a binary (`bin@crawk`) or one of its modules, or with `-t` a test root
   (`test@integration`), while `deps` always covers all targets.
 - **`-G` exists only on `use`.** It reads the glob target's source and lists

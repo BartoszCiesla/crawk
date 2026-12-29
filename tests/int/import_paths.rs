@@ -93,3 +93,45 @@ fn check_reports_a_banned_module_reached_through_its_imported_parent() {
         "stdout:\n{stdout}"
     );
 }
+
+/// Package `my_crate`: the only `use` item of `user` starts with braces, and
+/// `user` names what it imports alone, so its edges come from that item only.
+fn leading_braces() -> TempDir {
+    scratch_crate(
+        "my_crate",
+        &[
+            ("src/lib.rs", "pub mod a;\npub mod b;\npub mod user;\n"),
+            ("src/a.rs", "pub struct X;\npub struct Z;\n"),
+            ("src/b.rs", "pub struct Y;\n"),
+            (
+                "src/user.rs",
+                "use {\n    crate::a::{X, Z},\n    crate::b::*,\n    std::fmt,\n};\n\
+                 pub fn f(_: X, _: Z, _: Y) -> fmt::Result { Ok(()) }\n",
+            ),
+        ],
+    )
+}
+
+#[test_case(&["use", "user"], "crate::a::{X, Z}\ncrate::b::*\n"; "use")]
+#[test_case(&["use", "user", "-e"], "crate::a::X\ncrate::a::Z\ncrate::b::*\n"; "use expanded")]
+#[test_case(&["use", "user", "-G"], "crate::a::{X, Z}\ncrate::b::Y\n"; "use with globs resolved")]
+#[test_case(&["why", "user", "a"], "crate::a::X\ncrate::a::Z\n"; "why")]
+#[test_case(&["deps", "-a"], "user -> a [X, Z]\nuser -> b\n"; "deps with api names")]
+fn use_that_starts_with_braces_is_a_dependency(args: &[&str], expected: &str) {
+    let krate = leading_braces();
+    assert_eq!(crawk_stdout(krate.path(), 0, args), expected);
+}
+
+#[test]
+fn check_reports_a_banned_module_imported_inside_leading_braces() {
+    let krate = leading_braces();
+    write_rules(
+        krate.path(),
+        "[check]\n[[check.deny]]\nfrom = \"user\"\nto = \"a\"\n",
+    );
+    let stdout = crawk_stdout(krate.path(), 1, &["check", "-a"]);
+    assert!(
+        stdout.contains("DENY user -> a [X, Z]"),
+        "stdout:\n{stdout}"
+    );
+}

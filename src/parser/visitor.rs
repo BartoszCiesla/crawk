@@ -579,6 +579,14 @@ impl ModuleVisitor {
                 self.references.use_statements.push(reference);
             }
 
+            // Braces open the tree (`use {crate::a::X, std::fmt};`): the items share
+            // no path, so each is a `use` tree of its own, with its own qualifier.
+            UseTree::Group(g) if prefix.is_empty() && path_prefix == PathPrefix::None => {
+                for item in &g.items {
+                    self.process_use_tree(item, Vec::new(), PathPrefix::None);
+                }
+            }
+
             UseTree::Group(g) => {
                 // Record individual imports from group items
                 for item in &g.items {
@@ -1421,12 +1429,44 @@ mod tests {
     #[test_case("use crate::{a::b::{self, X}, top};", "b::make", "crate::a::b::make"; "self in a nested group")]
     #[test_case("use super::{a::b};", "b::make", "crate::a::b::make"; "nested path under super")]
     #[test_case("use {crate::a::b, serde::Serialize};", "b::make", "crate::a::b::make"; "qualifier inside the braces")]
+    #[test_case("use {{crate::a::b as c}, serde::Serialize};", "c::make", "crate::a::b::make"; "alias in braces inside braces")]
+    #[test_case("use {crate::a::b::{self, X}, serde::Serialize};", "b::make", "crate::a::b::make"; "self in a group inside the braces")]
     fn group_import_resolves_in_code_and_tokens(import: &str, path: &str, expected: &str) {
         let code = format!("{import} fn f() {{ {path}(); }}");
         assert_eq!(paths_outside_use(&code), [expected], "expression");
 
         let code = format!("{import} fn f() {{ info!({path}()); }}");
         assert_eq!(paths_outside_use(&code), [expected], "macro argument");
+    }
+
+    /// References recorded for the `use` items in `code`, in source order.
+    fn use_paths(code: &str) -> Vec<String> {
+        let syntax: syn::File = syn::parse_file(code).expect("parse");
+        let mut v = importing_visitor();
+        v.visit_file(&syntax);
+        v.references
+            .use_statements
+            .iter()
+            .map(TypeReference::to_path_string)
+            .collect()
+    }
+
+    #[test_case("use {crate::a::X, std::fmt};", &["crate::a::X", "std::fmt"]; "internal beside external")]
+    #[test_case("use {{crate::a::X, std::fmt}, {{crate::b::Y}}};", &["crate::a::X", "std::fmt", "crate::b::Y"]; "nested braces")]
+    #[test_case("use {crate::a::X as W, crate::b::Y as _};", &["crate::a::X as W", "crate::b::Y as _"]; "alias")]
+    #[test_case("use {crate::a::*, crate::b::Y};", &["crate::a::*", "crate::b::Y"]; "glob")]
+    #[test_case("use {self::kid::K, super::a::X};", &["crate::test_mod::kid::K", "crate::a::X"]; "self and super")]
+    #[test_case("use {myapp::a::X, kid::K, kid as k};", &["myapp::a::X", "kid::K", "kid as k"]; "crate name and child module")]
+    #[test_case("use {crate::{a::X, b::Y}, std::fmt};", &["crate::{a::X, b::Y}", "std::fmt"]; "group behind a qualifier inside")]
+    fn use_that_starts_with_braces_records_each_item(code: &str, expected: &[&str]) {
+        assert_eq!(use_paths(code), expected);
+    }
+
+    #[test_case("use crate::{a::X, b::Y};", "crate::{a::X, b::Y}"; "crate")]
+    #[test_case("use self::{kid::K, X};", "crate::test_mod::{kid::K, X}"; "self keyword")]
+    #[test_case("use super::{a::X, b::Y};", "crate::{a::X, b::Y}"; "super keyword")]
+    fn group_behind_a_lone_qualifier_stays_one_reference(code: &str, expected: &str) {
+        assert_eq!(use_paths(code), [expected]);
     }
 
     #[test_case("use serde::de; fn f(_: de::Error) { de::value(); }"; "external module")]

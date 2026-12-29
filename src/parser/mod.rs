@@ -806,6 +806,40 @@ mod tests {
         assert_eq!(paths, expected);
     }
 
+    // The items of a `use` that starts with braces share no path, so each one
+    // passes or fails the internal filter by itself.
+    #[test]
+    fn items_of_a_use_that_starts_with_braces_are_filtered_one_by_one() {
+        let mut f = NamedTempFile::new().unwrap();
+        writeln!(
+            f,
+            "use {{std::fmt, crate::a::X, kid::K, {{serde::de, tool::greet}}}};"
+        )
+        .unwrap();
+        f.flush().unwrap();
+        let mut analyzer = CrateAnalyzer::new(Some("tool"));
+        let mut cache = ParseCache::new();
+        let children = HashSet::from(["kid".to_owned()]);
+        analyzer
+            .parse_file(
+                "user",
+                f.path(),
+                &[],
+                children.clone(),
+                HashSet::new(),
+                &mut cache,
+            )
+            .unwrap();
+
+        let children_map = HashMap::from([("user".to_owned(), children)]);
+        let paths: Vec<String> = analyzer
+            .all_crate_references(&children_map, None)
+            .flat_map(|(_, refs)| refs)
+            .map(TypeReference::to_path_string)
+            .collect();
+        assert_eq!(paths, ["crate::a::X", "kid::K", "tool::greet"]);
+    }
+
     #[test]
     fn parse_file_returns_file_too_large_when_size_exceeds_limit() {
         use crate::cache::MAX_FILE_BYTES;
