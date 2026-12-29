@@ -18,7 +18,7 @@ use thiserror::Error;
 
 use tracing::info;
 
-use crate::reference::{PathPrefix, TypeReference};
+use crate::reference::TypeReference;
 use visitor::ModuleVisitor;
 
 /// Errors that can occur while reading or parsing a Rust source file.
@@ -177,9 +177,9 @@ impl CrateAnalyzer {
 
     /// Returns all collected crate internal references by module, in parse order.
     ///
-    /// `children_map` maps each module path to the set of its direct child module
-    /// names. This allows bare `use child::Item` paths (valid in Rust ≥2018 for
-    /// direct children declared via `mod`) to be recognised as internal references.
+    /// The visitor has already rewritten every path into the target to `crate::`,
+    /// so an internal reference is one with a qualifier or one led by the library's
+    /// crate name.
     ///
     /// When `module_filter` is `Some`, only modules in that set are yielded. This
     /// scopes a single `analyze_module` call to its target's modules and prevents
@@ -188,7 +188,6 @@ impl CrateAnalyzer {
     /// module ever parsed by this analyzer is yielded.
     pub(crate) fn all_crate_references<'a>(
         &'a self,
-        children_map: &'a HashMap<String, HashSet<String>>,
         module_filter: Option<&'a HashSet<String>>,
     ) -> impl Iterator<Item = (&'a String, Vec<&'a TypeReference>)> {
         self.file_order
@@ -204,41 +203,11 @@ impl CrateAnalyzer {
                                     .crate_name
                                     .as_deref()
                                     .is_some_and(|name| r.is_from_crate(name))
-                                || Self::is_bare_child(r, module, children_map)
                         })
                         .collect();
                     (module, crate_refs)
                 })
             })
-    }
-
-    /// Check if a `PathPrefix::None` reference targets an internal module.
-    ///
-    /// Two resolution rules are checked:
-    /// - **Edition 2018+**: bare `use child::Item` resolves to a direct child
-    ///   declared via `mod child;` in the current module.
-    /// - **Edition 2015**: bare `use sibling::Item` resolves from the crate
-    ///   root, so any top-level module is reachable from anywhere.
-    ///
-    /// Both are covered by checking `children_map[module]` (direct children)
-    /// and `children_map[""]` (crate-root children / top-level modules).
-    fn is_bare_child(
-        r: &TypeReference,
-        module: &str,
-        children_map: &HashMap<String, HashSet<String>>,
-    ) -> bool {
-        if r.prefix() != PathPrefix::None {
-            return false;
-        }
-        let first = r.segments().first();
-        first.is_some_and(|s| {
-            children_map
-                .get(module)
-                .is_some_and(|ch| ch.contains(s.as_str()))
-                || children_map
-                    .get("")
-                    .is_some_and(|ch| ch.contains(s.as_str()))
-        })
     }
 }
 
@@ -797,9 +766,8 @@ mod tests {
             )
             .unwrap();
 
-        let children_map = HashMap::new();
         let paths: Vec<String> = analyzer
-            .all_crate_references(&children_map, None)
+            .all_crate_references(None)
             .flat_map(|(_, refs)| refs)
             .map(TypeReference::to_path_string)
             .collect();
@@ -821,23 +789,15 @@ mod tests {
         let mut cache = ParseCache::new();
         let children = HashSet::from(["kid".to_owned()]);
         analyzer
-            .parse_file(
-                "user",
-                f.path(),
-                &[],
-                children.clone(),
-                HashSet::new(),
-                &mut cache,
-            )
+            .parse_file("user", f.path(), &[], children, HashSet::new(), &mut cache)
             .unwrap();
 
-        let children_map = HashMap::from([("user".to_owned(), children)]);
         let paths: Vec<String> = analyzer
-            .all_crate_references(&children_map, None)
+            .all_crate_references(None)
             .flat_map(|(_, refs)| refs)
             .map(TypeReference::to_path_string)
             .collect();
-        assert_eq!(paths, ["crate::a::X", "kid::K", "tool::greet"]);
+        assert_eq!(paths, ["crate::a::X", "crate::user::kid::K", "tool::greet"]);
     }
 
     #[test]

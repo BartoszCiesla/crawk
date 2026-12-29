@@ -11,6 +11,7 @@ mod module_dirs;
 mod module_namesakes;
 mod non_lib_library;
 mod root_inline_modules;
+mod root_names;
 mod test_names;
 mod use_command;
 mod verbosity;

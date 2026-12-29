@@ -8,7 +8,7 @@ use crate::module_path::{
     is_in_subtree, library_module_name, path_below, split_parent, target_root,
 };
 use crate::parser::CrateAnalyzer;
-use crate::reference::{GroupItem, PathPrefix, PathSuffix, TypeReference};
+use crate::reference::{GroupItem, PathSuffix, TypeReference};
 use crate::resolve::resolve_glob;
 use crate::rules::{self, CheckOptions, CheckReport, InitOutcome, RuleSet};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -818,12 +818,7 @@ impl Analyzer {
         self.parse_all_modules(modules, &file_root, children_map)?;
         // In a binary or test, a glob's `crate::` is that target's root.
         let target_root = target.as_ref().map(ToString::to_string);
-        let dependencies = self.collect_references(
-            options,
-            children_map,
-            &module_filter,
-            target_root.as_deref(),
-        );
+        let dependencies = self.collect_references(options, &module_filter, target_root.as_deref());
         // The root keeps its empty key: `module_path` names it.
         let dependencies = dependencies
             .into_iter()
@@ -910,8 +905,7 @@ impl Analyzer {
             // Crate-root top-level modules, passed separately so bare paths to
             // top-level sibling modules (e.g. `inline_modules::inner::greet()`
             // reached via `use super::*;` inside `#[cfg(test)] mod tests`) are
-            // recognised as internal refs. Mirrors the edition-2015-style
-            // fallback in `is_bare_child`. Kept separate from `children` because
+            // recognised as internal refs. Kept separate from `children` because
             // the visitor must not apply it to macro invocation paths (macro
             // names live in a different namespace than modules).
             let root_children = children_map.get("").cloned().unwrap_or_default();
@@ -944,9 +938,6 @@ impl Analyzer {
 
     /// Transform parsed references: expand groups and resolve globs per the given options.
     ///
-    /// Bare child paths (`use child::Item` without `crate::` prefix) are normalised
-    /// to `crate::<parent>::child::Item` so downstream code handles them uniformly.
-    ///
     /// `module_filter` scopes iteration to the modules belonging to the current
     /// `analyze_module` call. Required because the underlying `CrateAnalyzer`
     /// accumulates parsed refs across all calls — without this filter, an
@@ -955,25 +946,12 @@ impl Analyzer {
     fn collect_references(
         &mut self,
         options: &AnalysisOptions,
-        children_map: &HashMap<String, HashSet<String>>,
         module_filter: &HashSet<String>,
         target_root: Option<&str>,
     ) -> HashMap<String, HashSet<TypeReference>> {
         let mut dependencies = HashMap::new();
-        for (module, module_references) in self
-            .parser
-            .all_crate_references(children_map, Some(module_filter))
-        {
+        for (module, module_references) in self.parser.all_crate_references(Some(module_filter)) {
             debug!("Processing module: {}", module);
-
-            // Pre-compute parent segments for bare-path normalisation.
-            let module_segments: Vec<String> = if module.is_empty() {
-                vec![]
-            } else {
-                module.split("::").map(String::from).collect()
-            };
-            let module_children = children_map.get(module.as_str());
-            let root_children = children_map.get("");
 
             let mut refs = HashSet::new();
             for reference in module_references {
@@ -994,15 +972,8 @@ impl Analyzer {
                     vec![reference.clone()]
                 };
 
-                // Pass 2: normalise bare child paths, then resolve globs if requested
+                // Pass 2: resolve globs if requested
                 for r in after_expand {
-                    let r = Self::normalise_bare_child(
-                        r,
-                        &module_segments,
-                        module_children,
-                        root_children,
-                    );
-
                     if options.resolve_globs && r.has_glob() {
                         debug!("Resolving glob: {}", r.to_path_string());
                         let resolved = resolve_glob(
@@ -1029,56 +1000,6 @@ impl Analyzer {
             dependencies.insert(module.clone(), refs);
         }
         dependencies
-    }
-
-    /// Normalise a bare child path to an absolute `crate::` path.
-    ///
-    /// Two resolution rules (matching `is_bare_child` in the filter):
-    /// - **Direct child** (2018+): `use child::Item` in `a::b` → `crate::a::b::child::Item`
-    /// - **Root-level** (2015): `use sibling::Item` in `a::b` → `crate::sibling::Item`
-    ///
-    /// Direct child takes priority when both match (a module has a child
-    /// with the same name as a top-level module).
-    fn normalise_bare_child(
-        r: TypeReference,
-        module_segments: &[String],
-        module_children: Option<&HashSet<String>>,
-        root_children: Option<&HashSet<String>>,
-    ) -> TypeReference {
-        if r.prefix() != PathPrefix::None {
-            return r;
-        }
-
-        let Some(first) = r.segments().first() else {
-            return r;
-        };
-
-        // Direct child match (2018+ rule) — prepend parent module path.
-        let is_direct_child = module_children.is_some_and(|ch| ch.contains(first.as_str()));
-        if is_direct_child {
-            let mut new_segments = module_segments.to_vec();
-            new_segments.extend(r.segments().iter().cloned());
-            debug!(
-                "Normalised bare child: {} → crate::{}",
-                r.to_path_string(),
-                new_segments.join("::")
-            );
-            return r.with_segments_and_prefix(new_segments, PathPrefix::Crate);
-        }
-
-        // Root-level match (2015 rule) — segments stay as-is, just add crate:: prefix.
-        let is_root_sibling = root_children.is_some_and(|ch| ch.contains(first.as_str()));
-        if is_root_sibling {
-            let segments = r.segments().to_vec();
-            debug!(
-                "Normalised root-level bare path: {} → crate::{}",
-                r.to_path_string(),
-                segments.join("::")
-            );
-            return r.with_segments_and_prefix(segments, PathPrefix::Crate);
-        }
-
-        r
     }
 
     /// Build a mapping from module path to its direct child module names.

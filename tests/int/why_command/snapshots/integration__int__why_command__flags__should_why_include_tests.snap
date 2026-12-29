@@ -17,9 +17,6 @@ crate::reference::GroupItem::Glob
 crate::reference::GroupItem::Nested
 crate::reference::GroupItem::SelfItem
 crate::reference::GroupItem::Simple
-crate::reference::PathPrefix
-crate::reference::PathPrefix::Crate
-crate::reference::PathPrefix::None
 crate::reference::PathSuffix
 crate::reference::PathSuffix::Alias
 crate::reference::PathSuffix::Glob

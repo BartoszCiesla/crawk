@@ -71,7 +71,6 @@ analyzer
  - crate::module_path::target_root
  - crate::parser::CrateAnalyzer
  - crate::reference::GroupItem
- - crate::reference::PathPrefix
  - crate::reference::PathSuffix
  - crate::reference::TypeReference
  - crate::resolve::resolve_glob
@@ -191,7 +190,6 @@ parser
  - crate::cache::ParseCache
  - crate::cache::ParseSourceError
  - crate::parser::visitor
- - crate::reference::PathPrefix
  - crate::reference::TypeReference
  - crate::utils::descend_inline_module
 parser::tests

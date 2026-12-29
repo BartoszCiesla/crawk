@@ -92,9 +92,6 @@ analyzer
  - crate::reference::GroupItem::Nested
  - crate::reference::GroupItem::SelfItem
  - crate::reference::GroupItem::Simple
- - crate::reference::PathPrefix
- - crate::reference::PathPrefix::Crate
- - crate::reference::PathPrefix::None
  - crate::reference::PathSuffix
  - crate::reference::PathSuffix::Alias
  - crate::reference::PathSuffix::Glob
@@ -258,8 +255,6 @@ parser
  - crate::cache::ParseSourceError::Parse
  - crate::cache::ParseSourceError::TooLarge
  - crate::parser::visitor::ModuleVisitor
- - crate::reference::PathPrefix
- - crate::reference::PathPrefix::None
  - crate::reference::TypeReference
  - crate::utils::descend_inline_module
 parser::tests

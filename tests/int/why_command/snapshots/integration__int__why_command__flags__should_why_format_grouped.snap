@@ -14,8 +14,6 @@ success: true
 exit_code: 0
 ----- stdout -----
 parser
-  crate::reference::PathPrefix
-  crate::reference::PathPrefix::None
   crate::reference::TypeReference
 
 parser::visitor

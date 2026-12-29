@@ -25,9 +25,9 @@ crate::reference::PathPrefix::Crate
 crate::reference::PathPrefix::None
 crate::reference::PathPrefix::SelfModule
 crate::reference::PathPrefix::Super
+crate::reference::TypeReference
 crate::reference::TypeReference::new
 crate::reference::{GroupItem, PathPrefix, TypeReference}
-crate::reference::{PathPrefix, TypeReference}
 crate::utils::descend_inline_module
 
 ----- stderr -----

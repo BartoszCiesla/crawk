@@ -150,6 +150,35 @@ impl CollectedReferences {
     }
 }
 
+/// Where a path is written, which decides what its first segment can name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Position {
+    /// A `use` item. A lone name counts too: `use child as c;` names the module.
+    Use,
+    /// Code, a macro argument or an attribute argument.
+    InPlace,
+    /// The path of a macro invocation. Its name is in the macro namespace, so a
+    /// top-level module never leads it: `format!` is not the module `format`.
+    MacroName,
+}
+
+/// What the first segment of a path names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Head {
+    /// `crate`, `self` or `super`.
+    Qualifier,
+    /// A direct child of the analysed module.
+    Child,
+    /// A top-level module of the target.
+    TopLevel,
+    /// The package's library, by its crate name.
+    Library,
+    /// A name imported from the crate.
+    Import,
+    /// Anything outside the package.
+    External,
+}
+
 /// Visitor for extracting type references from module AST.
 pub(super) struct ModuleVisitor {
     /// Module name relative to its target (e.g., "foo::bar"), for logging.
@@ -168,10 +197,7 @@ pub(super) struct ModuleVisitor {
     /// Crate-root top-level module names, for edition-2015-style bare sibling
     /// resolution (e.g. `inline_modules::inner::greet()` reached via `use super::*;`
     /// inside `#[cfg(test)] mod tests`). Checked in addition to `children` everywhere
-    /// except macro invocation paths, where a bare single-segment name is a macro
-    /// name (e.g. `format!`), not a module reference — matching it against
-    /// `root_children` would misclassify `format!()` as a reference to a crate-root
-    /// module literally named `format`.
+    /// except macro invocation paths (see [`Position::MacroName`]).
     root_children: HashSet<String>,
 
     /// Collected type references found in this module, grouped by syntactic role.
@@ -229,134 +255,132 @@ impl ModuleVisitor {
         }
     }
 
-    /// Checks if a syn::Path is an internal crate reference.
-    /// Returns true if the path starts with `crate::`, `self::` or `super::`, or
-    /// if a *multi-segment* path is led by a known child module name, (when
-    /// `include_root` is set) a crate-root top-level module name, or the
-    /// library's crate name (`crawk::ModuleInfo::target`).
+    /// Tells what `first`, leading a path of `len` segments, names.
     ///
-    /// The name checks require more than one segment because modules and
-    /// crates aren't values, types or macros: a bare single-segment path is a
-    /// local variable, parameter, function or macro (`child` in `child.len()`,
-    /// `child()`, `format!`), never a reference to a same-named child module,
-    /// crate-root module or crate. A single-segment *import* (`use child as c;`)
-    /// does name the module, but use-trees do not come through here — they are
-    /// filtered when the references are collected. The crate-name check ignores
-    /// `include_root`: a multi-segment macro path (`crawk::my_macro!`) does name
-    /// the library.
-    fn is_internal_path(&self, path: &syn::Path, include_root: bool) -> bool {
-        path.segments.first().is_some_and(|first_segment| {
-            self.is_internal_head(
-                &first_segment.ident.to_string(),
-                path.segments.len(),
-                include_root,
-            )
-        })
-    }
-
-    /// Internal-path test on a path's first segment and length.
+    /// The sole rule for every place a path can stand in: code and macro names
+    /// ([`Self::build_reference`]), token streams
+    /// ([`Self::build_reference_from_segments`]) and `use` items
+    /// ([`Self::record_use`]).
     ///
-    /// Kept separate from [`Self::is_internal_path`] so both the `syn::Path` and
-    /// the raw-segment entry points share one rule, and so the check stays cheap:
-    /// external paths (`std::fmt`, `tracing::info`) are rejected on the first
-    /// identifier alone, before any per-segment allocation.
-    fn is_internal_head(&self, first: &str, len: usize, include_root: bool) -> bool {
-        matches!(
+    /// Outside `use`, a name needs a second segment to count: modules and crates
+    /// aren't values, types or macros, so a lone `child` is a local variable, a
+    /// parameter, a function or a macro (`child.len()`, `child()`, `format!`), and
+    /// a lone imported name would only repeat its `use` item's reference.
+    ///
+    /// Takes the first identifier alone, so external paths (`std::fmt`,
+    /// `tracing::info`) are rejected before any per-segment allocation.
+    fn head(&self, first: &str, len: usize, position: Position) -> Head {
+        if matches!(
             first,
             PATH_QUALIFIER_CRATE | PATH_QUALIFIER_SELF | PATH_QUALIFIER_SUPER
-        ) || (len > 1
-            && (self.children.contains(first)
-                || (include_root && self.root_children.contains(first))
-                || self.crate_name.as_deref() == Some(first)))
+        ) {
+            return Head::Qualifier;
+        }
+        if position != Position::Use && len < 2 {
+            return Head::External;
+        }
+
+        if self.children.contains(first) {
+            Head::Child
+        } else if position != Position::MacroName && self.root_children.contains(first) {
+            Head::TopLevel
+        } else if self.crate_name.as_deref() == Some(first) {
+            Head::Library
+        } else if position != Position::Use && self.imported_modules.contains_key(first) {
+            Head::Import
+        } else {
+            Head::External
+        }
     }
 
-    /// Checks if a path is led by a name imported from the current crate.
+    /// Rewrites a reference led by a module's bare name to a `crate::` path.
     ///
-    /// Requires more than one segment: a lone imported name (`make()` after
-    /// `use crate::a::make;`) would only repeat the `use` item's own reference,
-    /// and a local binding can shadow it. A leading `::` names an extern crate,
-    /// never an import.
-    fn is_imported_path(&self, path: &syn::Path) -> bool {
-        path.leading_colon.is_none()
-            && path.segments.len() > 1
-            && path.segments.first().is_some_and(|first_segment| {
-                self.imported_modules
-                    .contains_key(&first_segment.ident.to_string())
-            })
+    /// `child::X` in `a::b` becomes `crate::a::b::child::X`, a top-level
+    /// `sibling::X` becomes `crate::sibling::X`. Any other head stays as written.
+    fn anchor(&self, reference: TypeReference, head: Head) -> TypeReference {
+        let mut segments = match head {
+            Head::Child => self.module_path.clone(),
+            Head::TopLevel => Vec::new(),
+            Head::Qualifier | Head::Library | Head::Import | Head::External => return reference,
+        };
+        segments.extend(reference.segments().iter().cloned());
+        reference.with_segments_and_prefix(segments, PathPrefix::Crate)
     }
 
     /// Builds a TypeReference from a syn::Path if it's an internal crate reference
     /// or is led by a name imported from the crate.
-    ///
-    /// Internal heads come first, so a name that is both an import and a child or
-    /// top-level module is read as the module.
-    ///
-    /// `include_root` widens matching to crate-root top-level modules; pass `false`
-    /// for macro invocation paths, where a bare name is in the macro namespace, not
-    /// the module namespace (see [`Self::root_children`]).
-    fn build_reference(&self, path: &syn::Path, include_root: bool) -> Option<TypeReference> {
-        let is_internal = self.is_internal_path(path, include_root);
-        if !is_internal && !self.is_imported_path(path) {
+    fn build_reference(&self, path: &syn::Path, position: Position) -> Option<TypeReference> {
+        let first = path.segments.first()?.ident.to_string();
+        // A leading `::` names an extern crate, never an import.
+        let head = match self.head(&first, path.segments.len(), position) {
+            Head::Import if path.leading_colon.is_some() => Head::External,
+            head => head,
+        };
+        if head == Head::External {
             return None;
         }
 
-        let segments: Vec<String> = path
+        let segments = path
             .segments
             .iter()
             .map(|segment| segment.ident.to_string())
             .collect();
-
-        if is_internal {
-            self.reference_from_segments(segments)
-        } else {
-            self.resolve_via_import(&segments)
-        }
-    }
-
-    /// Builds a resolved [`TypeReference`] from already-filtered path segments.
-    ///
-    /// Strips the leading qualifier run via [`split_path_prefix`] and resolves
-    /// the relative prefix against the current module path. Returns `None` for a
-    /// path made of qualifiers only (`super::super`), which names no item.
-    fn reference_from_segments(&self, mut segments: Vec<String>) -> Option<TypeReference> {
-        let (prefix, start) = split_path_prefix(&segments);
-        segments.drain(..start);
-
-        if segments.is_empty() {
-            return None;
-        }
-
-        Some(resolve_reference(
-            TypeReference::new(segments).with_prefix(prefix),
-            &self.module_path,
-        ))
+        self.resolve_segments(segments, head)
     }
 
     /// Builds a [`TypeReference`] from raw path segments (e.g. `["version", "VERSION"]`).
     ///
     /// Used for paths extracted from opaque token streams (macro arguments, attribute
-    /// values) where no `syn::Path` is available. Applies the same internal-path
-    /// filtering, prefix resolution and import fallback as [`Self::build_reference`].
-    ///
-    /// Requires at least two segments — mirrors [`Self::is_internal_path`]'s guard
-    /// against a bare single-segment name (e.g. a local variable `cache`) colliding
-    /// with a same-named crate-root module. The single current caller
-    /// (`extract_paths_from_tokens`) already enforces this before calling in, but
-    /// the guard is duplicated here so the function is self-defending for any
-    /// future caller.
+    /// values) where no `syn::Path` is available. Reads the path as
+    /// [`Self::build_reference`] does.
     fn build_reference_from_segments(&self, segments: &[String]) -> Option<TypeReference> {
-        if segments.len() < 2 {
+        let head = self.head(segments.first()?, segments.len(), Position::InPlace);
+        if head == Head::External {
             return None;
         }
+        self.resolve_segments(segments.to_vec(), head)
+    }
 
-        if segments
-            .first()
-            .is_some_and(|first| self.is_internal_head(first, segments.len(), true))
-        {
-            self.reference_from_segments(segments.to_vec())
-        } else {
-            self.resolve_via_import(segments)
+    /// Builds the resolved [`TypeReference`] of a path written outside `use`.
+    ///
+    /// A leading qualifier run is stripped via [`split_path_prefix`] and resolved
+    /// against the current module path. Returns `None` for a path made of
+    /// qualifiers only (`super::super`), which names no item.
+    fn resolve_segments(&self, mut segments: Vec<String>, head: Head) -> Option<TypeReference> {
+        match head {
+            Head::Qualifier => {
+                let (prefix, start) = split_path_prefix(&segments);
+                segments.drain(..start);
+
+                if segments.is_empty() {
+                    return None;
+                }
+
+                Some(resolve_reference(
+                    TypeReference::new(segments).with_prefix(prefix),
+                    &self.module_path,
+                ))
+            }
+            Head::Import => self.resolve_via_import(&segments),
+            Head::Child | Head::TopLevel | Head::Library | Head::External => {
+                Some(self.anchor(TypeReference::new(segments), head))
+            }
         }
+    }
+
+    /// Resolves the reference of a `use` item and records it.
+    ///
+    /// An external one is recorded as written; it is dropped when the references
+    /// are collected.
+    fn record_use(&mut self, reference: TypeReference) {
+        let reference = match reference.segments().first() {
+            Some(first) if reference.prefix() == PathPrefix::None => {
+                let head = self.head(first, reference.segments().len(), Position::Use);
+                self.anchor(reference, head)
+            }
+            _ => resolve_reference(reference, &self.module_path),
+        };
+        self.references.use_statements.push(reference);
     }
 
     /// Records an import in `imported_modules` if it originates from the current crate.
@@ -546,11 +570,7 @@ impl ModuleVisitor {
 
                 self.try_record_import(imported_name, &segments, path_prefix);
 
-                let reference = resolve_reference(
-                    TypeReference::new(segments).with_prefix(path_prefix),
-                    &self.module_path,
-                );
-                self.references.use_statements.push(reference);
+                self.record_use(TypeReference::new(segments).with_prefix(path_prefix));
             }
 
             UseTree::Rename(r) => {
@@ -560,23 +580,19 @@ impl ModuleVisitor {
 
                 self.try_record_import(alias.clone(), &segments, path_prefix);
 
-                let reference = resolve_reference(
+                self.record_use(
                     TypeReference::new(segments)
                         .with_prefix(path_prefix)
                         .with_alias(alias),
-                    &self.module_path,
                 );
-                self.references.use_statements.push(reference);
             }
 
             UseTree::Glob(_) => {
-                let reference = resolve_reference(
+                self.record_use(
                     TypeReference::new(prefix)
                         .with_prefix(path_prefix)
                         .with_glob(),
-                    &self.module_path,
                 );
-                self.references.use_statements.push(reference);
             }
 
             // Braces open the tree (`use {crate::a::X, std::fmt};`): the items share
@@ -595,13 +611,11 @@ impl ModuleVisitor {
 
                 let group_items = self.convert_group(&g.items);
 
-                let reference = resolve_reference(
+                self.record_use(
                     TypeReference::new(prefix)
                         .with_prefix(path_prefix)
                         .with_group(group_items),
-                    &self.module_path,
                 );
-                self.references.use_statements.push(reference);
             }
         }
     }
@@ -702,7 +716,7 @@ impl<'ast> Visit<'ast> for ModuleVisitor {
 
     /// Visit expression paths - captures paths in expressions like `crate::foo::bar()`
     fn visit_expr_path(&mut self, node: &'ast syn::ExprPath) {
-        if let Some(r) = self.build_reference(&node.path, true) {
+        if let Some(r) = self.build_reference(&node.path, Position::InPlace) {
             self.references.value_refs.push(r);
         }
         syn::visit::visit_expr_path(self, node);
@@ -710,7 +724,7 @@ impl<'ast> Visit<'ast> for ModuleVisitor {
 
     /// Visit struct expressions - captures struct literal construction
     fn visit_expr_struct(&mut self, node: &'ast syn::ExprStruct) {
-        if let Some(r) = self.build_reference(&node.path, true) {
+        if let Some(r) = self.build_reference(&node.path, Position::InPlace) {
             self.references.value_refs.push(r);
         }
         syn::visit::visit_expr_struct(self, node);
@@ -720,7 +734,7 @@ impl<'ast> Visit<'ast> for ModuleVisitor {
     fn visit_item_impl(&mut self, node: &'ast syn::ItemImpl) {
         // Check the trait being implemented (if any)
         if let Some((trait_path, _)) = &node.trait_
-            && let Some(r) = self.build_reference(trait_path, true)
+            && let Some(r) = self.build_reference(trait_path, Position::InPlace)
         {
             self.references.type_refs.push(r);
         }
@@ -751,7 +765,7 @@ impl<'ast> Visit<'ast> for ModuleVisitor {
     /// In addition to the macro's own path, scans the macro's token stream
     /// for internal crate paths (e.g. `info!("...", version::NAME)`).
     fn visit_macro(&mut self, node: &'ast syn::Macro) {
-        if let Some(r) = self.build_reference(&node.path, false) {
+        if let Some(r) = self.build_reference(&node.path, Position::MacroName) {
             self.references.macro_calls.push(r);
         }
         self.extract_paths_from_tokens(&node.tokens);
@@ -760,7 +774,7 @@ impl<'ast> Visit<'ast> for ModuleVisitor {
 
     /// Visit pattern structs - captures struct patterns in match arms
     fn visit_pat_struct(&mut self, node: &'ast syn::PatStruct) {
-        if let Some(r) = self.build_reference(&node.path, true) {
+        if let Some(r) = self.build_reference(&node.path, Position::InPlace) {
             self.references.value_refs.push(r);
         }
         syn::visit::visit_pat_struct(self, node);
@@ -768,7 +782,7 @@ impl<'ast> Visit<'ast> for ModuleVisitor {
 
     /// Visit pattern tuple structs - captures tuple struct patterns
     fn visit_pat_tuple_struct(&mut self, node: &'ast syn::PatTupleStruct) {
-        if let Some(r) = self.build_reference(&node.path, true) {
+        if let Some(r) = self.build_reference(&node.path, Position::InPlace) {
             self.references.value_refs.push(r);
         }
         syn::visit::visit_pat_tuple_struct(self, node);
@@ -776,7 +790,7 @@ impl<'ast> Visit<'ast> for ModuleVisitor {
 
     /// Visit trait bounds - captures trait bounds in generics
     fn visit_trait_bound(&mut self, node: &'ast syn::TraitBound) {
-        if let Some(r) = self.build_reference(&node.path, true) {
+        if let Some(r) = self.build_reference(&node.path, Position::InPlace) {
             self.references.type_refs.push(r);
         }
         syn::visit::visit_trait_bound(self, node);
@@ -784,7 +798,7 @@ impl<'ast> Visit<'ast> for ModuleVisitor {
 
     /// Visit type paths - captures type annotations like `let x: crate::Foo`
     fn visit_type_path(&mut self, node: &'ast syn::TypePath) {
-        if let Some(r) = self.build_reference(&node.path, true) {
+        if let Some(r) = self.build_reference(&node.path, Position::InPlace) {
             self.references.type_refs.push(r);
         }
         // The default visit descends into `node.qself` (e.g. the `crate::Foo`
@@ -991,7 +1005,10 @@ mod tests {
         v.extract_paths_from_tokens(&tokens("version::NAME"));
 
         assert_eq!(v.references.value_refs.len(), 1);
-        assert_eq!(v.references.value_refs[0].to_path_string(), "version::NAME");
+        assert_eq!(
+            v.references.value_refs[0].to_path_string(),
+            "crate::test_mod::version::NAME"
+        );
     }
 
     #[test]
@@ -1041,30 +1058,27 @@ mod tests {
         // Regression guard: the fix must not break legitimate multi-segment matches.
         let v = visitor_with_root_children(&["version"]);
         let r = v.build_reference_from_segments(&["version".to_owned(), "NAME".to_owned()]);
-        assert_eq!(r.unwrap().to_path_string(), "version::NAME");
+        assert_eq!(r.unwrap().to_path_string(), "crate::version::NAME");
     }
 
     #[test]
-    fn test_is_internal_path_root_children_requires_multi_segment() {
+    fn root_child_head_requires_multi_segment() {
         let v = visitor_with_root_children(&["cache"]);
-        let path: syn::Path = syn::parse_str("cache").expect("valid path");
-        assert!(!v.is_internal_path(&path, true));
+        assert_eq!(v.head("cache", 1, Position::InPlace), Head::External);
+        assert_eq!(v.head("cache", 2, Position::InPlace), Head::TopLevel);
     }
 
     // --- children collision guard tests ---
 
     #[test]
-    fn test_is_internal_path_child_requires_multi_segment() {
+    fn child_head_requires_multi_segment() {
         // A lone `child` is a value or a macro, never the module: modules
         // aren't values. `child::f` does go through the module.
         let v = visitor_with_children(&["child"]);
-        let lone: syn::Path = syn::parse_str("child").expect("valid path");
-        let qualified: syn::Path = syn::parse_str("child::f").expect("valid path");
-
-        assert!(!v.is_internal_path(&lone, true));
-        assert!(!v.is_internal_path(&lone, false));
-        assert!(v.is_internal_path(&qualified, true));
-        assert!(v.is_internal_path(&qualified, false));
+        for position in [Position::InPlace, Position::MacroName] {
+            assert_eq!(v.head("child", 1, position), Head::External);
+            assert_eq!(v.head("child", 2, position), Head::Child);
+        }
     }
 
     #[test_case("fn f() -> usize { let child = vec![1]; child.len() }"; "local variable")]
@@ -1091,7 +1105,7 @@ mod tests {
     #[test]
     fn single_segment_import_of_a_child_module_is_kept() {
         // `use child as c;` imports the module itself — a real reference, and it
-        // comes through the use-tree, not through `is_internal_head`.
+        // comes through the use-tree, where one segment is enough.
         let syntax: syn::File = syn::parse_file("use child as c;").expect("parse");
         let mut v = visitor_with_children(&["child"]);
         v.visit_file(&syntax);
@@ -1102,16 +1116,14 @@ mod tests {
             .iter()
             .map(TypeReference::to_path_string)
             .collect();
-        assert_eq!(uses, ["child as c"]);
+        assert_eq!(uses, ["crate::test_mod::child as c"]);
     }
 
     #[test]
-    fn test_is_internal_path_root_children_ignored_for_macros() {
-        // include_root=false is what build_reference(path, false) passes for
-        // macro invocation paths (format!(), etc.) — must not match even multi-segment.
+    fn root_child_never_leads_a_macro_name() {
+        // Macro invocation paths (format!(), etc.) must not match even multi-segment.
         let v = visitor_with_root_children(&["format"]);
-        let path: syn::Path = syn::parse_str("format::helper").expect("valid path");
-        assert!(!v.is_internal_path(&path, false));
+        assert_eq!(v.head("format", 2, Position::MacroName), Head::External);
     }
 
     #[test]
@@ -1456,7 +1468,7 @@ mod tests {
     #[test_case("use {crate::a::X as W, crate::b::Y as _};", &["crate::a::X as W", "crate::b::Y as _"]; "alias")]
     #[test_case("use {crate::a::*, crate::b::Y};", &["crate::a::*", "crate::b::Y"]; "glob")]
     #[test_case("use {self::kid::K, super::a::X};", &["crate::test_mod::kid::K", "crate::a::X"]; "self and super")]
-    #[test_case("use {myapp::a::X, kid::K, kid as k};", &["myapp::a::X", "kid::K", "kid as k"]; "crate name and child module")]
+    #[test_case("use {myapp::a::X, kid::K, kid as k};", &["myapp::a::X", "crate::test_mod::kid::K", "crate::test_mod::kid as k"]; "crate name and child module")]
     #[test_case("use {crate::{a::X, b::Y}, std::fmt};", &["crate::{a::X, b::Y}", "std::fmt"]; "group behind a qualifier inside")]
     fn use_that_starts_with_braces_records_each_item(code: &str, expected: &[&str]) {
         assert_eq!(use_paths(code), expected);
@@ -1480,8 +1492,8 @@ mod tests {
         assert_eq!(paths_outside_use(code), Vec::<String>::new());
     }
 
-    #[test_case("use crate::a::kid; fn f() { kid::make(); }", "kid::make"; "child module")]
-    #[test_case("use crate::a::top; fn f() { top::make(); }", "top::make"; "top-level module")]
+    #[test_case("use crate::a::kid; fn f() { kid::make(); }", "crate::test_mod::kid::make"; "child module")]
+    #[test_case("use crate::a::top; fn f() { top::make(); }", "crate::top::make"; "top-level module")]
     fn module_name_wins_over_an_import(code: &str, expected: &str) {
         assert_eq!(paths_outside_use(code), [expected]);
     }
@@ -1496,7 +1508,7 @@ mod tests {
         v.visit_file(&imports);
         let parsed: syn::Path = syn::parse_str(path).expect("valid path");
 
-        let via_syn = v.build_reference(&parsed, true);
+        let via_syn = v.build_reference(&parsed, Position::InPlace);
         let via_tokens = v.build_reference_from_segments(&segments(path));
 
         assert_eq!(
@@ -1599,7 +1611,7 @@ mod tests {
     fn via_syn_path(path: &str) -> Option<String> {
         let parsed: syn::Path = syn::parse_str(path).expect("valid path");
         agreement_visitor()
-            .build_reference(&parsed, true)
+            .build_reference(&parsed, Position::InPlace)
             .map(|r| r.to_path_string())
     }
 
@@ -1627,7 +1639,7 @@ mod tests {
     #[test_case("super::super::ancestor::Type", "super::super::ancestor::Type"; "chained super above crate root")]
     #[test_case("self::super::x", "crate::test_mod::super::x"; "super after self is an ordinary segment")]
     #[test_case("crate::super::x", "crate::super::x"; "super after crate is an ordinary segment")]
-    #[test_case("child::super::Bar", "child::super::Bar"; "super after a child module is an ordinary segment")]
+    #[test_case("child::super::Bar", "crate::test_mod::child::super::Bar"; "super after a child module is an ordinary segment")]
     #[test_case("myapp::render::draw", "myapp::render::draw"; "library crate name")]
     fn all_entry_points_classify_path_identically(path: &str, expected: &str) {
         let expected = Some(expected.to_owned());
@@ -1643,7 +1655,7 @@ mod tests {
         let v = agreement_visitor();
         let parsed: syn::Path = syn::parse_str("super::super").expect("valid path");
 
-        assert!(v.build_reference(&parsed, true).is_none());
+        assert!(v.build_reference(&parsed, Position::InPlace).is_none());
         assert!(
             v.build_reference_from_segments(&segments("super::super"))
                 .is_none()
