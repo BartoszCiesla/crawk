@@ -72,10 +72,9 @@ bin@crawk::format::why_cmd (1)
 bin@crawk::logger (1)
   -> bin@crawk::cli
 
-discover (3)
+discover (2)
   -> cache
   -> constants
-  -> module_path
 
 discover::module_tree (5)
   -> cache
@@ -130,9 +129,10 @@ parser (4)
   -> reference
   -> utils
 
-parser::visitor (2)
+parser::visitor (3)
   -> constants
   -> reference
+  -> utils
 
 reference (1)
   -> constants

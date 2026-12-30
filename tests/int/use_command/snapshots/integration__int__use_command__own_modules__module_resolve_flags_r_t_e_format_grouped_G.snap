@@ -26,7 +26,7 @@ resolve
  - crate::reference::PathPrefix::None
  - crate::reference::TypeReference
  - crate::reference::TypeReference::new
- - crate::utils::descend_inline_module
+ - crate::utils::inline_module_bodies
 resolve::tests
  - crate::resolve::extract_public_items
  - crate::resolve::resolve_glob

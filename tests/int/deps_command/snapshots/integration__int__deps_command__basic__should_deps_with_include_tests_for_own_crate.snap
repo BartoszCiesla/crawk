@@ -63,7 +63,6 @@ bin@crawk::logger::tests -> bin@crawk::logger
 cache::tests -> cache
 discover -> cache
 discover -> constants
-discover -> module_path
 discover::module_tree -> cache
 discover::module_tree -> constants
 discover::module_tree -> discover
@@ -113,6 +112,7 @@ parser::tests -> parser
 parser::tests -> reference
 parser::visitor -> constants
 parser::visitor -> reference
+parser::visitor -> utils
 parser::visitor::tests -> parser::visitor
 reference -> constants
 reference::tests -> reference
@@ -139,6 +139,7 @@ rules::load::tests -> graph
 rules::load::tests -> rules::load
 rules::tests -> rules
 test@integration::int::bin_names -> test@integration::common
+test@integration::int::cfg_variants -> test@integration::common
 test@integration::int::cfg_variants -> test@integration::int::bin_names
 test@integration::int::check_command::basic -> test@integration::common
 test@integration::int::check_command::config -> test@integration::common

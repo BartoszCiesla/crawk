@@ -19,7 +19,6 @@ crate::nesting::depth
 INFO Running crawk version
 INFO Crate root: fixtures/modules
 INFO Resolving module: 'lib'
-INFO Resolved 'lib' via library root
 INFO Module tree: '' → [MODULES]/src/lib.rs, recursive=true
 DEBUG Cache miss: [MODULES]/src/lib.rs
 DEBUG 'file_module' found as [MODULES]/src/file_module.rs
@@ -43,7 +42,6 @@ INFO Found submodule: 'inline_modules::private_inline' (inline)
 INFO Found submodule: 'inline_modules::outer' (inline)
 DEBUG 'file_child' found as [MODULES]/src/inline_modules/outer/file_child.rs
 DEBUG Cache miss: [MODULES]/src/inline_modules/outer/file_child.rs
-DEBUG 'aliased' not found, no parent file to check inline
 DEBUG Skipping unresolved external module: 'aliased'
 DEBUG 'custom_path' found as [MODULES]/src/custom_path.rs
 INFO Found submodule: 'custom_path' → [MODULES]/src/custom_path.rs
@@ -168,16 +166,15 @@ DEBUG Cache miss: [MODULES]/src/app.rs
 INFO Found submodule: 'app_only' (inline)
 INFO Listed 87 modules across 3 targets
 INFO Resolving module: 'lib::file_module'
-DEBUG 'file_module' found as [MODULES]/src/file_module.rs
-INFO Resolved 'lib::file_module' via library root
-INFO Module tree: 'file_module' → [MODULES]/src/file_module.rs, recursive=false
-DEBUG Resolved module 'lib' from memo
 DEBUG Cache hit: [MODULES]/src/lib.rs
+DEBUG 'file_module' found as [MODULES]/src/file_module.rs
+INFO Module tree: 'file_module' → [MODULES]/src/file_module.rs, recursive=false
 DEBUG Resolved module 'lib::file_module' from memo
 INFO Module tree: 'file_module' → [MODULES]/src/file_module.rs, recursive=true
-DEBUG Resolved module 'lib' from memo
-DEBUG Cache hit: [MODULES]/src/lib.rs
 DEBUG Cache hit: [MODULES]/src/file_module.rs
+INFO Resolving module: 'lib::file_module'
+DEBUG Cache hit: [MODULES]/src/lib.rs
+DEBUG 'file_module' found as [MODULES]/src/file_module.rs
 DEBUG File root: 'file_module' → 'lib::file_module' (file: [MODULES]/src/file_module.rs)
 INFO File root map: 1 files for 1 modules
 INFO Analyzing module: file_module (file: [MODULES]/src/file_module.rs)

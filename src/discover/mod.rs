@@ -10,10 +10,10 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use crate::cache::{ParseCache, ParseSourceError};
 use crate::constants::LIB_ROOT;
-use crate::module_path::target_root;
 use tracing::info;
 
 use cargo_metadata::{Metadata, MetadataCommand};
@@ -379,6 +379,67 @@ impl ModuleInfo {
     }
 }
 
+/// One place a module's body stands in, and how the module is declared there.
+///
+/// A module has several when `#[cfg]`s pick between a file and an inline body; see
+/// [`CrateInfo::module_variants`].
+#[derive(Debug, Clone)]
+pub(crate) struct ModuleVariant {
+    /// The file holding the body.
+    pub(crate) file: PathBuf,
+
+    /// The names of the inline modules leading to the body within `file`, the
+    /// module's own last; empty when the whole file is the body.
+    pub(crate) inline_scope: Vec<String>,
+
+    /// The directory where file-based submodules of `file` itself live.
+    base_dir: PathBuf,
+
+    /// The visibility the module is declared with.
+    visibility: ModuleVisibility,
+}
+
+impl ModuleVariant {
+    /// The root module of the target with entry point `file`.
+    fn root(file: PathBuf) -> Self {
+        Self {
+            base_dir: CrateInfo::root_base_dir(&file),
+            file,
+            inline_scope: Vec::new(),
+            visibility: ModuleVisibility::Public,
+        }
+    }
+
+    /// A module that is the whole of `file`, below a target root.
+    fn file(file: PathBuf, visibility: ModuleVisibility) -> Self {
+        Self {
+            base_dir: CrateInfo::get_module_base_dir(&file),
+            file,
+            inline_scope: Vec::new(),
+            visibility,
+        }
+    }
+
+    /// The module `name`, inline in this one.
+    fn inline_child(&self, name: &str, visibility: ModuleVisibility) -> Self {
+        let mut inline_scope = self.inline_scope.clone();
+        inline_scope.push(name.to_owned());
+        Self {
+            file: self.file.clone(),
+            inline_scope,
+            base_dir: self.base_dir.clone(),
+            visibility,
+        }
+    }
+
+    /// The directory where the module's own file-based submodules live.
+    fn children_dir(&self) -> PathBuf {
+        self.inline_scope
+            .iter()
+            .fold(self.base_dir.clone(), |dir, segment| dir.join(segment))
+    }
+}
+
 /// Returns `true` if `target` is the package's library, whatever its crate type.
 ///
 /// `lib` is only the default kind: `proc-macro = true` or an explicit
@@ -399,16 +460,15 @@ fn is_library_target(target: &cargo_metadata::Target) -> bool {
 
 /// Memoized filesystem lookups, valid for the lifetime of one [`CrateInfo`].
 ///
-/// Module resolution peels every path prefix of every module (see
-/// [`split_inline_scope`](CrateInfo::split_inline_scope)), so the same prefixes
-/// are resolved once per descendant without a memo, and every containment check
-/// re-canonicalizes the same crate root directory.
+/// One command resolves the same module path several times (discovery, the inline
+/// scope of each discovered module, every glob naming it), and every containment
+/// check re-canonicalizes the same crate root directory.
 #[derive(Debug, Clone, Default)]
 struct ResolveCache {
-    /// Module path → resolved source file. Successful resolutions only:
-    /// `CrateInfoError` is not `Clone`, and replaying a generic error would
-    /// lose the original diagnostic.
-    modules: HashMap<String, PathBuf>,
+    /// Module path and whether test code counts → the module's variants.
+    /// Successful resolutions only: `CrateInfoError` is not `Clone`, and replaying
+    /// a generic error would lose the original diagnostic.
+    modules: HashMap<(String, bool), Rc<[ModuleVariant]>>,
 
     /// Directory → its canonicalized form.
     canonical_dirs: HashMap<PathBuf, PathBuf>,
@@ -491,21 +551,27 @@ impl CrateInfo {
         })
     }
 
-    /// Returns the memoized file for `module_path`, if it was resolved before.
-    pub(super) fn cached_module(&self, module_path: &str) -> Option<PathBuf> {
-        self.resolve_cache
-            .borrow()
-            .modules
-            .get(module_path)
-            .cloned()
+    /// Returns the memoized variants of `module_path`, if it was resolved before.
+    pub(super) fn cached_variants(
+        &self,
+        module_path: &str,
+        include_tests: bool,
+    ) -> Option<Rc<[ModuleVariant]>> {
+        let key = (module_path.to_owned(), include_tests);
+        self.resolve_cache.borrow().modules.get(&key).cloned()
     }
 
     /// Records a successful module resolution in the memo.
-    pub(super) fn cache_module(&self, module_path: &str, resolved: &Path) {
+    pub(super) fn cache_variants(
+        &self,
+        module_path: &str,
+        include_tests: bool,
+        variants: &Rc<[ModuleVariant]>,
+    ) {
         self.resolve_cache
             .borrow_mut()
             .modules
-            .insert(module_path.to_owned(), resolved.to_path_buf());
+            .insert((module_path.to_owned(), include_tests), Rc::clone(variants));
     }
 
     /// Canonicalizes `dir`, reusing the result on later calls.
@@ -602,12 +668,6 @@ impl CrateInfo {
         segment == LIB_ROOT || segment == self.lib_crate_name || segment == self.root_package_name
     }
 
-    /// Returns `true` if `segment`, leading a module path, names a target's
-    /// root: a library root alias, or a binary's or test's root (`bin@tool`).
-    pub(crate) fn is_root_segment(&self, segment: &str) -> bool {
-        self.is_lib_root_alias(segment) || target_root(segment).is_some()
-    }
-
     /// Returns all compilation targets in the crate.
     ///
     /// Always includes library and binary targets. When `include_tests` is
@@ -646,18 +706,6 @@ impl CrateInfo {
                 .then_with(|| a.0.name().cmp(b.0.name()))
         });
         result
-    }
-
-    /// Returns `true` if `file_path` is a compilation target's own entry-point
-    /// source file (library root, binary root, or integration-test root), as
-    /// reported by `cargo_metadata` — not inferred from a hardcoded filename.
-    pub(crate) fn is_target_entry_point(&self, file_path: &Path) -> bool {
-        self.root_package().is_some_and(|package| {
-            package
-                .targets
-                .iter()
-                .any(|target| target.src_path.as_std_path() == file_path)
-        })
     }
 
     /// Returns `true` if `target` is compiled in edition 2015.
@@ -776,85 +824,48 @@ impl CrateInfo {
         target: &TargetInfo,
         cache: &mut ParseCache,
     ) -> Result<Vec<ModuleInfo>> {
-        let file_path = self.resolve_module(module_path, cache)?;
+        let variants = self.module_variants(module_path, include_tests, cache)?;
 
         // Normalize the module path (remove crate name prefix if present)
         let normalized_path = self.normalize_module_path(module_path);
-        // A module only resolves under the root leading its path. Bare, a
-        // binary's would be looked up from the library, which may hold a
-        // namesake, and a library module named like a root alias
-        // (`my_crate::inner`) would lose its first segment to the alias.
-        let scope_path = if normalized_path.is_empty() {
-            ""
-        } else {
-            module_path
-        };
-        info!(
-            "Module tree: '{}' \u{2192} {}, recursive={recursive}",
-            normalized_path,
-            file_path.display()
-        );
 
-        // Determine if this is an inline module and compute inline scope
-        let (file_root, inline_scope) = self.split_inline_scope(scope_path, &file_path, cache);
-        // A target root keeps its submodules beside it, whatever the file is
-        // called. The file is the root's when nothing but the root leads the
-        // module to it: the root itself, or a module inline in the root file.
-        let backs_root =
-            file_root.is_empty() || (!file_root.contains("::") && self.is_root_segment(&file_root));
-        let base_dir = if backs_root {
-            Self::root_base_dir(&file_path)
-        } else {
-            Self::get_module_base_dir(&file_path)
-        };
-
-        let root_visibility =
-            self.compute_root_visibility(scope_path, &file_path, &inline_scope, cache)?;
-
-        if recursive {
-            Self::collect_submodules_with_base_dir(
-                &file_path,
-                &base_dir,
+        let mut modules = Vec::new();
+        for variant in variants.iter() {
+            info!(
+                "Module tree: '{normalized_path}' \u{2192} {}, recursive={recursive}",
+                variant.file.display()
+            );
+            let collect = if recursive {
+                Self::collect_submodules_with_base_dir
+            } else {
+                Self::collect_submodules_shallow
+            };
+            modules.extend(collect(
+                &variant.file,
+                &variant.base_dir,
                 &normalized_path,
-                root_visibility,
-                &inline_scope,
+                variant.visibility.clone(),
+                &variant.inline_scope,
                 include_tests,
                 target,
                 cache,
-            )
-        } else {
-            Self::collect_submodules_shallow(
-                &file_path,
-                &base_dir,
-                &normalized_path,
-                root_visibility,
-                &inline_scope,
-                include_tests,
-                target,
-                cache,
-            )
+            )?);
         }
+        Ok(modules)
     }
 
-    /// Public wrapper around [`resolve_module`](Self::resolve_module).
-    ///
-    /// Resolves a module path (e.g., `"foo::bar"`) to the corresponding source file.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the module cannot be found or the crate root is invalid.
-    pub(crate) fn resolve_module_path_to_file(
-        &self,
-        module_path: &str,
-        cache: &mut ParseCache,
-    ) -> Result<PathBuf> {
-        self.resolve_module(module_path, cache)
+    /// The file of the first variant of `module_path` (test observability).
+    #[cfg(test)]
+    pub(super) fn module_file(&self, module_path: &str, cache: &mut ParseCache) -> Result<PathBuf> {
+        Ok(self.module_variants(module_path, false, cache)?[0]
+            .file
+            .clone())
     }
 
     /// Collects the module tree rooted at a source file, without module path resolution.
     ///
     /// Use this for targets (like integration tests) whose root file is not
-    /// discoverable through the normal `resolve_module` mechanism.
+    /// discoverable through [`module_variants`](Self::module_variants).
     ///
     /// # Errors
     ///
@@ -1220,11 +1231,9 @@ mod tests {
 
             assert_eq!(info.normalize_module_path(root), "", "{root}");
             assert_eq!(info.normalize_module_path(&nested), "foo", "{nested}");
-            let lib_file = info.resolve_module_path_to_file(root, &mut cache).unwrap();
+            let lib_file = info.module_file(root, &mut cache).unwrap();
             assert!(lib_file.ends_with("src/lib.rs"), "{root}: {lib_file:?}");
-            let foo_file = info
-                .resolve_module_path_to_file(&nested, &mut cache)
-                .unwrap();
+            let foo_file = info.module_file(&nested, &mut cache).unwrap();
             assert!(foo_file.ends_with("src/foo.rs"), "{nested}: {foo_file:?}");
         }
     }
@@ -1240,10 +1249,7 @@ mod tests {
         assert_eq!(info.normalize_module_path("renamed_lib::foo"), "foo");
         assert_eq!(info.normalize_module_path("my-crate::foo"), "foo");
         assert_eq!(info.normalize_module_path("my_crate::foo"), "my_crate::foo");
-        assert!(
-            info.resolve_module_path_to_file("my_crate::foo", &mut cache)
-                .is_err()
-        );
+        assert!(info.module_file("my_crate::foo", &mut cache).is_err());
     }
 
     /// A binary's or test's root is stripped like a library alias; a root no
@@ -1327,9 +1333,7 @@ mod tests {
             let info = CrateInfo::new(dir.path()).unwrap();
             let mut cache = ParseCache::new();
 
-            let root = info
-                .resolve_module_path_to_file("my_macros", &mut cache)
-                .unwrap();
+            let root = info.module_file("my_macros", &mut cache).unwrap();
 
             assert!(root.ends_with("src/lib.rs"), "{manifest_tail:?}: {root:?}");
         }

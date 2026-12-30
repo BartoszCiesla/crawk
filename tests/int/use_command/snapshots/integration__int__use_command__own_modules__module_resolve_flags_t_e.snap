@@ -22,6 +22,6 @@ crate::reference::PathPrefix::None
 crate::reference::TypeReference
 crate::reference::TypeReference::new
 crate::resolve::*
-crate::utils::descend_inline_module
+crate::utils::inline_module_bodies
 
 ----- stderr -----

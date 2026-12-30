@@ -18,6 +18,6 @@ crate::reference::PathPrefix::Crate
 crate::reference::PathPrefix::None
 crate::reference::TypeReference::new
 crate::reference::{PathPrefix, TypeReference}
-crate::utils::descend_inline_module
+crate::utils::inline_module_bodies
 
 ----- stderr -----

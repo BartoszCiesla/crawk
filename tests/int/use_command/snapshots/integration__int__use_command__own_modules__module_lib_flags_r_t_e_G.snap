@@ -50,6 +50,9 @@ crate::discover::ModuleInfo
 crate::discover::ModuleInfo::new
 crate::discover::ModuleInfo::path
 crate::discover::ModuleInfo::target
+crate::discover::ModuleVariant
+crate::discover::ModuleVariant::file
+crate::discover::ModuleVariant::root
 crate::discover::ModuleVisibility
 crate::discover::ModuleVisibility::Inherited
 crate::discover::ModuleVisibility::Public
@@ -168,7 +171,7 @@ crate::rules::load::scaffold
 crate::rules::load::scaffold_config
 crate::rules::resolve_config_path
 crate::rules::scaffold_config
-crate::utils::descend_inline_module
 crate::utils::has_cfg_test
+crate::utils::inline_module_bodies
 
 ----- stderr -----

@@ -37,6 +37,7 @@ crate::reference::PathSuffix::Group
 crate::reference::TypeReference
 crate::reference::TypeReference::new
 crate::reference::{GroupItem, PathPrefix, TypeReference}
-crate::utils::descend_inline_module
+crate::utils::has_cfg_test
+crate::utils::inline_module_bodies
 
 ----- stderr -----

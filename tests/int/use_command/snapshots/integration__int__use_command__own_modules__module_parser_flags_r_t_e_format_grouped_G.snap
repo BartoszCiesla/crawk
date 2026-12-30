@@ -25,7 +25,7 @@ parser
  - crate::parser::visitor::ModuleVisitor
  - crate::parser::visitor::TargetScope
  - crate::reference::TypeReference
- - crate::utils::descend_inline_module
+ - crate::utils::inline_module_bodies
 parser::tests
  - crate::analyzer::expand_groups
  - crate::cache::MAX_FILE_BYTES
@@ -57,6 +57,7 @@ parser::visitor
  - crate::reference::PathPrefix::Super
  - crate::reference::TypeReference
  - crate::reference::TypeReference::new
+ - crate::utils::has_cfg_test
 parser::visitor::tests
  - crate::parser::visitor::CollectedReferences
  - crate::parser::visitor::ModuleScope

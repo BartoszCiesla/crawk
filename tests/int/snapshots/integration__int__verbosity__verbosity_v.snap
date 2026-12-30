@@ -19,7 +19,6 @@ crate::nesting::depth
 INFO Running crawk version
 INFO Crate root: fixtures/modules
 INFO Resolving module: 'lib'
-INFO Resolved 'lib' via library root
 INFO Module tree: '' → [MODULES]/src/lib.rs, recursive=true
 INFO Found submodule: 'file_module' → [MODULES]/src/file_module.rs
 INFO Found submodule: 'dir_module' → [MODULES]/src/dir_module/mod.rs
@@ -92,9 +91,9 @@ INFO Found submodule: 'crate_root_reexport' → [MODULES]/src/crate_root_reexpor
 INFO Found submodule: 'app_only' (inline)
 INFO Listed 87 modules across 3 targets
 INFO Resolving module: 'lib::file_module'
-INFO Resolved 'lib::file_module' via library root
 INFO Module tree: 'file_module' → [MODULES]/src/file_module.rs, recursive=false
 INFO Module tree: 'file_module' → [MODULES]/src/file_module.rs, recursive=true
+INFO Resolving module: 'lib::file_module'
 INFO File root map: 1 files for 1 modules
 INFO Analyzing module: file_module (file: [MODULES]/src/file_module.rs)
 INFO Parsed 'file_module': 2 references from [MODULES]/src/file_module.rs

@@ -59,7 +59,7 @@ fn should_modules_use_handle_empty_module(module: &str, flags: &[&str]) {
 }
 
 // Test fallback: glob referencing a module that does not exist in the crate.
-// With --resolve-globs, resolve_module_path_to_file returns Err → original glob
+// With --resolve-globs, module_variants returns Err → original glob
 // must be preserved in output (not dropped, not panic).
 #[test]
 fn should_preserve_glob_when_module_unresolvable() {

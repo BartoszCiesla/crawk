@@ -47,6 +47,7 @@ crate::reference::PathPrefix::Super
 crate::reference::PathSuffix::Group
 crate::reference::TypeReference
 crate::reference::TypeReference::new
-crate::utils::descend_inline_module
+crate::utils::has_cfg_test
+crate::utils::inline_module_bodies
 
 ----- stderr -----

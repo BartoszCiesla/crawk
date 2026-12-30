@@ -46,6 +46,8 @@ crate::discover::CrateInfoError::PathTraversal
 crate::discover::ModuleInfo::new
 crate::discover::ModuleInfo::path
 crate::discover::ModuleInfo::target
+crate::discover::ModuleVariant::file
+crate::discover::ModuleVariant::root
 crate::discover::ModuleVisibility::Inherited
 crate::discover::ModuleVisibility::Public
 crate::discover::ModuleVisibility::from
@@ -54,7 +56,7 @@ crate::discover::TargetKind::Bin
 crate::discover::TargetKind::Lib
 crate::discover::TargetKind::Test
 crate::discover::module_tree::*
-crate::discover::{CrateInfo, CrateInfoError, ModuleInfo, ModuleVisibility, Result, TargetInfo, is_library_target}
+crate::discover::{CrateInfo, CrateInfoError, ModuleInfo, ModuleVariant, ModuleVisibility, Result, TargetInfo, is_library_target}
 crate::discover::{CrateInfo, CrateInfoError, ModuleInfo, TargetInfo, TargetKind}
 crate::discover::{CrateInfoError, MetadataError, ModuleInfo, ModuleVisibility, TargetInfo, TargetKind}
 crate::error::*
@@ -107,7 +109,6 @@ crate::module_path::library_module_name
 crate::module_path::target_root
 crate::module_path::{is_in_subtree, library_module_name, path_below, split_parent, target_root}
 crate::module_path::{is_in_subtree, parent_module}
-crate::module_path::{split_parent, target_root}
 crate::parser::*
 crate::parser::CrateAnalyzer::new
 crate::parser::visitor::*
@@ -161,7 +162,8 @@ crate::rules::{AllowedCycle, DenyRule, LayerRule, ModulePattern, RestrictRule, R
 crate::rules::{CheckOptions, CheckReport, InitOutcome, Violation, ViolationKind}
 crate::rules::{self, CheckOptions, CheckReport, InitOutcome, RuleSet}
 crate::utils::*
-crate::utils::descend_inline_module
 crate::utils::has_cfg_test
+crate::utils::inline_module_bodies
+crate::utils::{has_cfg_test, inline_module_bodies}
 
 ----- stderr -----

@@ -9,6 +9,7 @@ use tracing::debug;
 
 use crate::constants::{PATH_QUALIFIER_CRATE, PATH_QUALIFIER_SELF, PATH_QUALIFIER_SUPER};
 use crate::reference::{GroupItem, PathPrefix, TypeReference};
+use crate::utils::has_cfg_test;
 
 /// Resolves relative paths (`self::`, `super::`) to absolute paths (`crate::`).
 ///
@@ -184,6 +185,29 @@ pub(crate) struct ModuleScope {
     pub(crate) root_children: HashSet<String>,
     /// Shared by all modules of the target.
     pub(crate) target: Rc<TargetScope>,
+}
+
+impl ModuleScope {
+    /// The scope of `body`, one of the module's bodies: only the child modules it
+    /// declares itself. Under another `#[cfg]`, the same bare name can be a top-level
+    /// module or a crate.
+    pub(super) fn within(&self, body: &[Item], include_tests: bool) -> Self {
+        let children = body
+            .iter()
+            .filter_map(|item| match item {
+                Item::Mod(item) if include_tests || !has_cfg_test(&item.attrs) => {
+                    Some(item.ident.to_string())
+                }
+                _ => None,
+            })
+            .filter(|name| self.children.contains(name))
+            .collect();
+        Self {
+            children,
+            root_children: self.root_children.clone(),
+            target: Rc::clone(&self.target),
+        }
+    }
 }
 
 /// What the items of a module say about the names in its scope.
@@ -994,7 +1018,7 @@ impl<'ast> Visit<'ast> for ModuleVisitor {
     /// Nested `mod x { ... }` items are not visited.
     ///
     /// The items visited are the analysed module's own body: a whole file for
-    /// a file module or a target root, or the body `descend_inline_module`
+    /// a file module or a target root, or a body `inline_module_bodies`
     /// found for an inline module (see `parser/mod.rs`). Every nested inline
     /// module in it is a child, discovered and parsed on its own — a
     /// `#[cfg(test)]` one only with `-t` — so descending into it would credit

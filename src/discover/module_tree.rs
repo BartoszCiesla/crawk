@@ -28,12 +28,13 @@ use cargo_metadata::Package;
 use syn::Item;
 
 use crate::constants::{BIN_ROOT_PREFIX, MODULE_FILE_NAME, TEST_ROOT_PREFIX};
-use crate::module_path::{split_parent, target_root};
-use crate::utils::has_cfg_test;
+use crate::module_path::target_root;
+use crate::utils::{has_cfg_test, inline_module_bodies};
 use tracing::{debug, info};
 
 use super::{
-    CrateInfo, CrateInfoError, ModuleInfo, ModuleVisibility, Result, TargetInfo, is_library_target,
+    CrateInfo, CrateInfoError, ModuleInfo, ModuleVariant, ModuleVisibility, Result, TargetInfo,
+    is_library_target,
 };
 
 impl From<&syn::Visibility> for ModuleVisibility {
@@ -80,115 +81,71 @@ impl From<&syn::Visibility> for ModuleVisibility {
 }
 
 impl CrateInfo {
-    /// Resolves a module path to a file path.
+    /// Finds every variant of the module at `module_path`: one per place its body
+    /// stands in, a file or an inline module of a file.
     ///
-    /// This method handles both fully qualified paths (with crate name prefix)
-    /// and relative module paths.
+    /// There is more than one when the module is declared under several `#[cfg]`s,
+    /// as `#[cfg(unix)] mod imp;` beside `#[cfg(windows)] mod imp { … }`. Bodies
+    /// inline under the same path in the same file share a variant
+    /// ([`inline_module_bodies`] tells them apart). A variant behind `#[cfg(test)]`
+    /// is left out without `include_tests`, unless the path names nothing else.
     ///
-    /// # Arguments
-    ///
-    /// * `module_path` - A module path like `analysis::collect` or `crawk::analysis::collect`
-    ///
-    /// # Returns
-    ///
-    /// Returns `Ok(PathBuf)` if the module file is found.
+    /// The path is read from the root leading it: a library alias, `bin@<name>` or
+    /// `test@<name>`, which address that target and nothing else. A path led by none
+    /// is read from the library.
     ///
     /// # Errors
     ///
-    /// Returns an error if:
-    /// - The module path is empty
-    /// - The module cannot be found
-    /// - The crate root cannot be determined
-    pub(super) fn resolve_module(
+    /// Returns an error if the path is empty or names no module, if a file on the way
+    /// to it cannot be read or parsed, or if one of its files lies outside the
+    /// target's directory.
+    pub(crate) fn module_variants(
         &self,
         module_path: &str,
+        include_tests: bool,
         cache: &mut ParseCache,
-    ) -> Result<PathBuf> {
-        if let Some(memoized) = self.cached_module(module_path) {
+    ) -> Result<Rc<[ModuleVariant]>> {
+        if let Some(memoized) = self.cached_variants(module_path, include_tests) {
             debug!("Resolved module '{module_path}' from memo");
             return Ok(memoized);
         }
 
         info!("Resolving module: '{module_path}'");
+        let (root_file, below) = self.split_target_root(module_path)?;
+        let root_dir = Self::root_base_dir(&root_file);
+        let variants: Rc<[ModuleVariant]> = match below {
+            None => Rc::new([ModuleVariant::root(root_file)]),
+            Some("") => return Err(CrateInfoError::EmptyModulePath),
+            Some(below) => {
+                let segments: Vec<&str> = below.split("::").collect();
+                let found = Self::find_variants(&root_file, &segments, include_tests, cache)?;
+                if found.is_empty() {
+                    return Err(CrateInfoError::ModuleNotFound {
+                        module_path: below.to_owned(),
+                    });
+                }
+                let canonical_root = self.canonical_dir(&root_dir)?;
+                for variant in &found {
+                    Self::check_within_canonical_root(&variant.file, &canonical_root)?;
+                }
+                found.into()
+            }
+        };
+        self.cache_variants(module_path, include_tests, &variants);
+        Ok(variants)
+    }
+
+    /// Splits `module_path` into the entry point of the target it is read from and
+    /// the path below that root, `None` for the root itself.
+    fn split_target_root<'p>(&self, module_path: &'p str) -> Result<(PathBuf, Option<&'p str>)> {
+        if module_path.is_empty() {
+            return Err(CrateInfoError::EmptyModulePath);
+        }
         let package = self.root_package().ok_or(CrateInfoError::PackageNotFound)?;
-
-        let resolved = self.resolve_module_path_with_crate(package, module_path, cache)?;
-        self.cache_module(module_path, &resolved);
-        Ok(resolved)
-    }
-
-    /// Resolves a module path within a specific package.
-    ///
-    /// # Arguments
-    ///
-    /// * `package` - The package to search within
-    /// * `module_path` - A module path like `analysis::collect`
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the module path is empty or the module cannot be found.
-    fn resolve_module_path(
-        &self,
-        package: &Package,
-        module_path: &str,
-        cache: &mut ParseCache,
-    ) -> Result<PathBuf> {
-        if module_path.is_empty() {
-            return Err(CrateInfoError::EmptyModulePath);
-        }
-
-        let parts: Vec<&str> = module_path.split("::").collect();
-
-        let crate_root = Self::find_crate_root(package)
-            .ok_or_else(|| CrateInfoError::NoCrateRoot(package.name.to_string()))?;
-
-        let crate_root_dir = crate_root
-            .parent()
-            .ok_or_else(|| CrateInfoError::NoCrateRoot(package.name.to_string()))?;
-
-        let resolved =
-            Self::resolve_module_parts(crate_root_dir, &parts, Some(&crate_root), cache)?
-                .ok_or_else(|| CrateInfoError::ModuleNotFound {
-                    module_path: module_path.to_owned(),
-                })?;
-        Self::check_within_canonical_root(&resolved, &self.canonical_dir(crate_root_dir)?)?;
-        Ok(resolved)
-    }
-
-    /// Resolves a fully qualified module path that may include the crate name.
-    ///
-    /// E.g., `crawk::analysis::collect` or just `analysis::collect`
-    /// Also treats "lib" as an alias for the library root (same as crate name).
-    /// Also matches binary and test targets by their root, `bin@<cargo target
-    /// name>` and `test@<cargo target name>`.
-    fn resolve_module_path_with_crate(
-        &self,
-        package: &Package,
-        module_path: &str,
-        cache: &mut ParseCache,
-    ) -> Result<PathBuf> {
-        if module_path.is_empty() {
-            return Err(CrateInfoError::EmptyModulePath);
-        }
-
-        let parts: Vec<&str> = module_path.split("::").collect();
-
-        // Check if the first part is the crate name, the package name or "lib" alias
-        let is_lib_root = self.is_lib_root_alias(parts[0]);
-
-        if is_lib_root {
-            // Skip the crate name/alias and resolve the rest
-            let result = if parts.len() > 1 {
-                let remaining_path = parts[1..].join("::");
-                self.resolve_module_path(package, &remaining_path, cache)
-            } else {
-                // Just the crate name/alias, return the crate root (library)
-                Self::find_crate_root(package)
-                    .ok_or_else(|| CrateInfoError::NoCrateRoot(package.name.to_string()))
-            };
-            info!("Resolved '{module_path}' via library root");
-            return result;
-        }
+        let (head, rest) = match module_path.split_once("::") {
+            Some((head, rest)) => (head, Some(rest)),
+            None => (module_path, None),
+        };
 
         // A binary's or test's root addresses that target and nothing else: an
         // unknown one must not fall through to a lookup from the library.
@@ -198,18 +155,108 @@ impl CrateInfo {
                     module_path: module_path.to_owned(),
                 }
             })?;
-            let result = if parts.len() > 1 {
-                let remaining = parts[1..].join("::");
-                self.resolve_module_path_from_target(package, &root_file, &remaining, cache)
-            } else {
-                Ok(root_file)
-            };
-            info!("Resolved '{module_path}' via target root '{root}'");
-            return result;
+            return Ok((root_file, rest));
         }
 
-        // Otherwise, resolve as-is
-        self.resolve_module_path(package, module_path, cache)
+        let crate_root = Self::find_crate_root(package)
+            .ok_or_else(|| CrateInfoError::NoCrateRoot(package.name.to_string()))?;
+        let below = if self.is_lib_root_alias(head) {
+            rest
+        } else {
+            Some(module_path)
+        };
+        Ok((crate_root, below))
+    }
+
+    /// Finds the variants of the module at `segments` below the target root
+    /// `root_file`, by the `mod` declarations leading to it.
+    ///
+    /// Test code counts only when nothing else declares the path, or with
+    /// `include_tests`. Failing that too, a segment nobody declares is looked for on
+    /// disk: discovery cannot see a `mod` inside a macro (`cfg_if!`), but its file
+    /// can still be asked for by name.
+    fn find_variants(
+        root_file: &Path,
+        segments: &[&str],
+        include_tests: bool,
+        cache: &mut ParseCache,
+    ) -> Result<Vec<ModuleVariant>> {
+        for segment in segments {
+            Self::validate_segment(segment)?;
+        }
+        for (with_tests, undeclared) in [(include_tests, false), (true, false), (true, true)] {
+            let mut variants = vec![ModuleVariant::root(root_file.to_path_buf())];
+            for segment in segments {
+                let mut below = Vec::new();
+                for variant in &variants {
+                    Self::declared_variants(variant, segment, with_tests, &mut below, cache)?;
+                }
+                if below.is_empty() && undeclared {
+                    for variant in &variants {
+                        Self::undeclared_variant(variant, segment, &mut below)?;
+                    }
+                }
+                variants = below;
+            }
+            if !variants.is_empty() {
+                return Ok(variants);
+            }
+        }
+        Ok(Vec::new())
+    }
+
+    /// Adds to `found` the variants of the child `name` that the bodies of `parent`
+    /// declare, each place once.
+    fn declared_variants(
+        parent: &ModuleVariant,
+        name: &str,
+        include_tests: bool,
+        found: &mut Vec<ModuleVariant>,
+        cache: &mut ParseCache,
+    ) -> Result<()> {
+        let syntax = Self::parse_cached(&parent.file, cache)?;
+        for body in inline_module_bodies(&syntax.items, &parent.inline_scope, include_tests) {
+            for item in body {
+                let Item::Mod(item_mod) = item else { continue };
+                if item_mod.ident != name || (!include_tests && has_cfg_test(&item_mod.attrs)) {
+                    continue;
+                }
+                let visibility = ModuleVisibility::from(&item_mod.vis);
+                let variant = if item_mod.content.is_some() {
+                    Some(parent.inline_child(name, visibility))
+                } else {
+                    Self::resolve_child_file(&parent.children_dir(), name, &parent.file)?
+                        .map(|file| ModuleVariant::file(file, visibility))
+                };
+                Self::push_variant(found, variant);
+            }
+        }
+        Ok(())
+    }
+
+    /// Adds to `found` the child `name` of `parent` if its file is where a
+    /// declaration would look for it.
+    fn undeclared_variant(
+        parent: &ModuleVariant,
+        name: &str,
+        found: &mut Vec<ModuleVariant>,
+    ) -> Result<()> {
+        let file = Self::resolve_child_file(&parent.children_dir(), name, &parent.file)?;
+        let variant = file.map(|file| ModuleVariant::file(file, ModuleVisibility::Inherited));
+        Self::push_variant(found, variant);
+        Ok(())
+    }
+
+    /// Adds `variant` to `found` unless its place is there already: two declarations
+    /// can name one file, or one inline path of one file.
+    fn push_variant(found: &mut Vec<ModuleVariant>, variant: Option<ModuleVariant>) {
+        if let Some(variant) = variant
+            && !found.iter().any(|known| {
+                known.file == variant.file && known.inline_scope == variant.inline_scope
+            })
+        {
+            found.push(variant);
+        }
     }
 
     /// Finds the crate root file: the `src_path` of the first target that
@@ -258,35 +305,6 @@ impl CrateInfo {
                 segment.strip_prefix(prefix) == Some(t.name.as_str())
             })
             .map(|t| t.src_path.as_std_path().to_path_buf())
-    }
-
-    /// Resolves a module path relative to the binary or test with entry point
-    /// `root_file`.
-    ///
-    /// Similar to `resolve_module_path`, but uses the specified target as the root.
-    fn resolve_module_path_from_target(
-        &self,
-        package: &Package,
-        root_file: &Path,
-        module_path: &str,
-        cache: &mut ParseCache,
-    ) -> Result<PathBuf> {
-        if module_path.is_empty() {
-            return Err(CrateInfoError::EmptyModulePath);
-        }
-
-        let parts: Vec<&str> = module_path.split("::").collect();
-
-        let root_dir = root_file
-            .parent()
-            .ok_or_else(|| CrateInfoError::NoCrateRoot(package.name.to_string()))?;
-
-        let resolved = Self::resolve_module_parts(root_dir, &parts, Some(root_file), cache)?
-            .ok_or_else(|| CrateInfoError::ModuleNotFound {
-                module_path: module_path.to_owned(),
-            })?;
-        Self::check_within_canonical_root(&resolved, &self.canonical_dir(root_dir)?)?;
-        Ok(resolved)
     }
 
     /// Validates a single module path segment against path traversal and illegal characters.
@@ -338,145 +356,6 @@ impl CrateInfo {
         }
     }
 
-    /// Resolves module parts to a file path.
-    ///
-    /// Checks both `module.rs` (Rust 2018+ style) and `module/mod.rs` (older style) conventions.
-    /// If a file-based module is not found, also searches for inline module declarations in the parent file.
-    /// When `root_file` is provided, inline modules in that file are checked when the first part
-    /// has no corresponding file on disk.
-    fn resolve_module_parts(
-        base_dir: &Path,
-        parts: &[&str],
-        root_file: Option<&Path>,
-        cache: &mut ParseCache,
-    ) -> Result<Option<PathBuf>> {
-        if parts.is_empty() {
-            return Ok(None);
-        }
-
-        let mut current_dir = base_dir.to_path_buf();
-        let mut current_file: Option<PathBuf> = root_file.map(Path::to_path_buf);
-
-        // Navigate through all parts
-        for (idx, &part) in parts.iter().enumerate() {
-            Self::validate_segment(part)?;
-            let is_last = idx == parts.len() - 1;
-
-            let part_dir = current_dir.join(part);
-
-            // Check for `part.rs` (Rust 2018+ style). The file we are in is never
-            // the probe's answer: `src/bin/tool.rs` probing `tool` finds itself,
-            // and a `mod tool` there can only be inline.
-            let file_path = current_dir.join(format!("{part}.rs"));
-            if file_path.exists() && current_file.as_ref() != Some(&file_path) {
-                debug!("'{part}' found as {}", file_path.display());
-                if is_last {
-                    return Ok(Some(file_path));
-                }
-                // For non-last parts, remember this file and try to navigate into companion directory
-                if part_dir.is_dir() {
-                    debug!("'{part}' has companion dir, descending");
-                    current_file = Some(file_path);
-                    current_dir = part_dir;
-                    continue;
-                }
-                // No companion directory, but we have a file - check for inline module
-                debug!(
-                    "'{part}' no companion dir, checking inline in {}",
-                    file_path.display()
-                );
-                return Self::check_inline_module(&part_dir, &file_path, &parts[idx + 1..], cache);
-            }
-
-            // Check for `part/mod.rs` (older style)
-            let mod_path = part_dir.join(MODULE_FILE_NAME);
-            if mod_path.exists() {
-                debug!("'{part}' found as {}", mod_path.display());
-                if is_last {
-                    return Ok(Some(mod_path));
-                }
-                // Navigate into this module's directory
-                current_file = Some(mod_path);
-                current_dir = part_dir;
-                continue;
-            }
-
-            // Module not found as a file - check if it's an inline module in the parent file
-            if let Some(parent_file) = &current_file {
-                debug!(
-                    "'{part}' not on disk, checking inline in {}",
-                    parent_file.display()
-                );
-                return Self::check_inline_module(&current_dir, parent_file, &parts[idx..], cache);
-            }
-
-            debug!("'{part}' not found, no parent file to check inline");
-            return Ok(None);
-        }
-
-        Ok(None)
-    }
-
-    /// Checks if a sequence of module names exists as inline modules in the given file.
-    ///
-    /// `current_dir` is the directory that would hold the *first* `module_parts`
-    /// segment's file if it turns out to be file-based rather than inline (i.e. the
-    /// companion directory for `file_path`) — needed so a file-based `mod` declared
-    /// inside an inline module resolves against the right on-disk directory instead
-    /// of being treated as unresolvable.
-    fn check_inline_module(
-        current_dir: &Path,
-        file_path: &Path,
-        module_parts: &[&str],
-        cache: &mut ParseCache,
-    ) -> Result<Option<PathBuf>> {
-        if module_parts.is_empty() {
-            return Ok(Some(file_path.to_path_buf()));
-        }
-
-        let syntax = Self::parse_cached(file_path, cache)?;
-        Self::find_nested_inline_module(current_dir, &syntax.items, module_parts, file_path, cache)
-    }
-
-    /// Recursively checks for nested inline modules within a list of items.
-    ///
-    /// Falls back to on-disk resolution (via [`resolve_module_parts`](Self::resolve_module_parts))
-    /// as soon as a `module_parts` segment matches a file-based `mod name;` (no body) rather
-    /// than an inline one, using `current_dir` extended by the inline ancestors already crossed.
-    fn find_nested_inline_module(
-        current_dir: &Path,
-        items: &[Item],
-        module_parts: &[&str],
-        file_path: &Path,
-        cache: &mut ParseCache,
-    ) -> Result<Option<PathBuf>> {
-        if module_parts.is_empty() {
-            return Ok(Some(file_path.to_path_buf()));
-        }
-
-        let target_name = module_parts[0];
-        for item in items {
-            let Item::Mod(item_mod) = item else { continue };
-            if item_mod.ident != target_name {
-                continue;
-            }
-
-            return match &item_mod.content {
-                Some(_) if module_parts.len() == 1 => Ok(Some(file_path.to_path_buf())),
-                Some((_, nested_items)) => Self::find_nested_inline_module(
-                    &current_dir.join(target_name),
-                    nested_items,
-                    &module_parts[1..],
-                    file_path,
-                    cache,
-                ),
-                None => Self::resolve_module_parts(current_dir, module_parts, None, cache),
-            };
-        }
-
-        Ok(None)
-    }
-
     /// Collects only the current module (non-recursive, no submodules).
     ///
     /// When `include_tests` is `true`, also includes the direct test module
@@ -513,7 +392,9 @@ impl CrateInfo {
         if include_tests {
             // Read and parse the file to find a direct test module
             let syntax = Self::parse_cached(file_path, cache)?;
-            let items_to_process = Self::get_inline_module_items(&syntax.items, inline_scope)?;
+            let items_to_process = inline_module_bodies(&syntax.items, inline_scope, include_tests)
+                .into_iter()
+                .flatten();
 
             for item in items_to_process {
                 if let Item::Mod(item_mod) = item
@@ -545,7 +426,6 @@ impl CrateInfo {
                             .fold(base_dir.to_path_buf(), |dir, segment| dir.join(segment)),
                         &mod_name,
                         file_path,
-                        cache,
                     )? {
                         result.push(ModuleInfo::new(
                             submodule_path,
@@ -623,7 +503,8 @@ impl CrateInfo {
     }
 
     /// Resolves the file of the file-based `mod name;` written in
-    /// `declaring_file`, looked for in `dir`.
+    /// `declaring_file`, looked for in `dir`: `name.rs` (Rust 2018+ style), then
+    /// `name/mod.rs` (older style).
     ///
     /// A declaration naming its own file resolves to nothing: `mod lib;` in a
     /// root `lib.rs`, which rustc rejects as a circular module, would otherwise
@@ -632,9 +513,17 @@ impl CrateInfo {
         dir: &Path,
         name: &str,
         declaring_file: &Path,
-        cache: &mut ParseCache,
     ) -> Result<Option<PathBuf>> {
-        let found = Self::resolve_module_parts(dir, &[name], None, cache)?;
+        Self::validate_segment(name)?;
+        let found = [
+            dir.join(format!("{name}.rs")),
+            dir.join(name).join(MODULE_FILE_NAME),
+        ]
+        .into_iter()
+        .find(|file| file.exists());
+        if let Some(file) = &found {
+            debug!("'{name}' found as {}", file.display());
+        }
         Ok(found.filter(|file| {
             let own = file == declaring_file;
             if own {
@@ -708,14 +597,10 @@ impl CrateInfo {
         // Read and parse the file
         let syntax = Self::parse_cached(file_path, cache)?;
 
-        // Determine which items to iterate over based on inline scope
-        let items_to_process = if inline_scope.is_empty() {
-            // File-based module - process all top-level items
-            &syntax.items
-        } else {
-            // Inline module - navigate to the inline module and process its items
-            Self::get_inline_module_items(&syntax.items, inline_scope)?
-        };
+        // The module's own items: the whole file's, or those of its inline bodies
+        let items_to_process = inline_module_bodies(&syntax.items, inline_scope, include_tests)
+            .into_iter()
+            .flatten();
         // Where the submodules of the current module live.
         let children_dir = inline_scope
             .iter()
@@ -766,7 +651,7 @@ impl CrateInfo {
                 } else {
                     // External module - find and parse its file
                     if let Some(sub_mod_file) =
-                        Self::resolve_child_file(&children_dir, &mod_name, file_path, cache)?
+                        Self::resolve_child_file(&children_dir, &mod_name, file_path)?
                     {
                         info!(
                             "Found submodule: '{submodule_path}' \u{2192} {}",
@@ -835,7 +720,7 @@ impl CrateInfo {
                         target.clone(),
                     ));
                     let mut nested_inline_path = inline_path.to_vec();
-                    nested_inline_path.push(mod_name.clone());
+                    nested_inline_path.push(mod_name);
                     result.extend(Self::collect_inline_submodules(
                         nested_items,
                         &submodule_path,
@@ -852,12 +737,9 @@ impl CrateInfo {
                     let inline_base_dir = inline_path
                         .iter()
                         .fold(base_dir.to_path_buf(), |dir, segment| dir.join(segment));
-                    if let Some(sub_mod_file) = Self::resolve_child_file(
-                        &inline_base_dir,
-                        &mod_name,
-                        containing_file,
-                        cache,
-                    )? {
+                    if let Some(sub_mod_file) =
+                        Self::resolve_child_file(&inline_base_dir, &mod_name, containing_file)?
+                    {
                         // File-based modules have empty inline scope
                         result.extend(Self::collect_submodules_recursive(
                             &sub_mod_file,
@@ -880,153 +762,44 @@ impl CrateInfo {
         Ok(result)
     }
 
-    /// Computes the visibility of the root module passed to [`CrateInfo::get_module_tree`].
-    ///
-    /// For the crate root (empty path) this is always [`ModuleVisibility::Public`].
-    /// For inline modules the visibility comes from the `mod` declaration inside the file.
-    /// For file-based modules the visibility comes from the `mod` declaration in the parent file.
-    pub(super) fn compute_root_visibility(
-        &self,
-        normalized_path: &str,
-        file_path: &Path,
-        inline_scope: &[String],
-        cache: &mut ParseCache,
-    ) -> Result<ModuleVisibility> {
-        if normalized_path.is_empty() {
-            return Ok(ModuleVisibility::Public);
-        }
-
-        if !inline_scope.is_empty() {
-            // Inline module: navigate the scope within the file to find the `mod` declaration.
-            let syntax = Self::parse_cached(file_path, cache)?;
-            return Ok(Self::find_visibility_in_scope(&syntax.items, inline_scope));
-        }
-
-        // File-based module: locate the `mod name;` in the parent file.
-        let (parent_path, module_name) = split_parent(normalized_path);
-
-        let parent_file = if parent_path.is_empty() {
-            // Top-level module — parent is the crate root.
-            let package = self.root_package().ok_or(CrateInfoError::PackageNotFound)?;
-            Self::find_crate_root(package)
-                .ok_or_else(|| CrateInfoError::NoCrateRoot(self.root_package_name().to_owned()))?
-        } else {
-            self.resolve_module(parent_path, cache)?
-        };
-
-        let parent_syntax = Self::parse_cached(&parent_file, cache)?;
-        Ok(Self::find_mod_visibility_in_items(
-            &parent_syntax.items,
-            module_name,
-        ))
-    }
-
-    /// Walks nested inline modules following `scope` and returns the visibility of the last one.
-    fn find_visibility_in_scope(items: &[Item], scope: &[String]) -> ModuleVisibility {
-        let Some(target) = scope.first() else {
-            return ModuleVisibility::Inherited;
-        };
-        for item in items {
-            if let Item::Mod(item_mod) = item
-                && item_mod.ident == target.as_str()
-            {
-                if scope.len() == 1 {
-                    return ModuleVisibility::from(&item_mod.vis);
-                }
-                if let Some((_, nested)) = &item_mod.content {
-                    return Self::find_visibility_in_scope(nested, &scope[1..]);
-                }
-            }
-        }
-        ModuleVisibility::Inherited
-    }
-
-    /// Searches `items` for a `mod name;` or `mod name { }` declaration and returns its visibility.
-    fn find_mod_visibility_in_items(items: &[Item], module_name: &str) -> ModuleVisibility {
-        for item in items {
-            if let Item::Mod(item_mod) = item
-                && item_mod.ident == module_name
-            {
-                return ModuleVisibility::from(&item_mod.vis);
-            }
-        }
-        ModuleVisibility::Inherited
-    }
-
     #[allow(clippy::doc_link_with_quotes)]
-    /// Splits a module path into its file-backed root and the inline scope below it.
+    /// Splits the path of a module standing in `file_path` into its file-backed root
+    /// and the inline scope below it.
     ///
     /// Returns `(file_root, inline_scope)`, where `file_root` is the prefix of
     /// `module_path` that `file_path` backs on disk and `inline_scope` are the
     /// remaining segments — the `mod` names to descend through inside the file.
-    /// A file-based module yields an empty scope; `"foo::bar::tests"` where both
-    /// `bar` and `tests` are inline in `foo.rs` yields `("foo", ["bar", "tests"])`.
+    /// A file-based module yields an empty scope; `"lib::foo::bar::tests"` where both
+    /// `bar` and `tests` are inline in `foo.rs` yields `("lib::foo", ["bar", "tests"])`.
     ///
-    /// Prefixes are peeled **shortest-first**, which matters for doubly-nested
-    /// inline modules: an inline module resolves to its *containing* file, so for
-    /// `foo::bar::baz` with `bar` and `baz` both inline in `foo.rs` the prefix
-    /// `foo::bar` also resolves to `foo.rs`. Longest-first would stop there and
-    /// report only `["baz"]`, and the descent would look for a non-existent
-    /// top-level `mod baz`. Shortest-first stops at `foo` and correctly reports
-    /// `["bar", "baz"]`.
+    /// The file tells the variants of a module apart: beside an inline `foo::bar`, a
+    /// `foo::bar` in `foo/bar.rs` has an empty scope.
     ///
-    /// A root alias or a binary's or test's root leading `module_path`
-    /// (`lib::foo::bar`, `bin@tool::cli`, `test@it::support`) is the target,
-    /// never part of the scope: led by one, a library module named like an
-    /// alias keeps its name (`lib::my_crate::inner`).
+    /// The root leading `module_path` is the target it is read from, never part of the
+    /// scope: a library module named like a root alias keeps its name
+    /// (`lib::my_crate::inner`).
     pub(crate) fn split_inline_scope(
         &self,
         module_path: &str,
         file_path: &Path,
         cache: &mut ParseCache,
     ) -> (String, Vec<String>) {
-        if module_path.is_empty() {
-            return (String::new(), vec![]);
-        }
-
+        let scope = self
+            .module_variants(module_path, true, cache)
+            .ok()
+            .and_then(|variants| {
+                let variant = variants.iter().find(|v| v.file == file_path)?;
+                Some(variant.inline_scope.clone())
+            })
+            .unwrap_or_default();
         let segments: Vec<&str> = module_path.split("::").collect();
-        let owned = |parts: &[&str]| parts.iter().map(ToString::to_string).collect();
-        // A root leading the path is the target, never a module of the file.
-        let first = usize::from(self.is_root_segment(segments[0]));
-
-        // A target's own entry-point file (library root, binary root, or
-        // integration-test root) cannot be peeled through module resolution: a
-        // prefix that is itself inline in the file would match and truncate the
-        // scope. The file's own declarations decide instead. The longest tail of
-        // the path that is inline in the file is the scope: the whole path when
-        // the file is the root, less when another target declares the file as a
-        // module (`src/bin/helper.rs` as `mod helper;` of `src/bin/tool.rs`, whose
-        // `helper::deep` is inline below `helper`). A root leading the path is
-        // never inline: `lib::foo` is the top-level `foo`, even beside an inline
-        // `mod lib { mod foo {} }`.
-        if self.is_target_entry_point(file_path) {
-            let Ok(syntax) = Self::parse_cached(file_path, cache) else {
-                // The parse error surfaces when the file is analysed.
-                return (segments[..first].join("::"), owned(&segments[first..]));
-            };
-            for len in first..segments.len() {
-                let scope: Vec<String> = owned(&segments[len..]);
-                if Self::get_inline_module_items(&syntax.items, &scope).is_ok() {
-                    return (segments[..len].join("::"), scope);
-                }
-            }
-            // Nothing inline: the path names the file itself.
-            return (module_path.to_owned(), vec![]);
-        }
-
-        // The root alone backs an entry point, never this file.
-        for len in (first + 1)..segments.len() {
-            let prefix = segments[..len].join("::");
-
-            if let Ok(resolved) = self.resolve_module_path_to_file(&prefix, cache)
-                && resolved == *file_path
-            {
-                return (prefix, owned(&segments[len..]));
-            }
-        }
-
-        // No shorter prefix maps to this file — the module is file-based.
-        (module_path.to_owned(), vec![])
+        let below_root = segments.len().saturating_sub(scope.len());
+        let file_root = segments
+            .into_iter()
+            .take(below_root)
+            .collect::<Vec<_>>()
+            .join("::");
+        (file_root, scope)
     }
 
     /// Reads and parses a Rust source file, returning a cached `Rc<syn::File>`.
@@ -1038,54 +811,12 @@ impl CrateInfo {
     fn parse_cached(path: &Path, cache: &mut ParseCache) -> Result<Rc<syn::File>> {
         Ok(cache.get_or_read(path)?)
     }
-
-    #[allow(clippy::doc_link_with_quotes)]
-    /// Navigates through nested inline modules and returns the items at the target scope.
-    ///
-    /// Given a list of items and an inline scope (e.g., ["tests", "submod"]), this function
-    /// navigates through the nested inline module declarations and returns the items
-    /// inside the target module.
-    ///
-    /// Returns the top-level items if inline_scope is empty.
-    fn get_inline_module_items<'a>(
-        items: &'a [Item],
-        inline_scope: &[String],
-    ) -> Result<&'a [Item]> {
-        if inline_scope.is_empty() {
-            return Ok(items);
-        }
-
-        let module_name = &inline_scope[0];
-
-        for item in items {
-            if let Item::Mod(item_mod) = item
-                && item_mod.ident == module_name
-                && let Some((_, nested_items)) = &item_mod.content
-            {
-                // Found the inline module, recurse if there are more segments
-                if inline_scope.len() > 1 {
-                    return Self::get_inline_module_items(nested_items, &inline_scope[1..]);
-                }
-
-                return Ok(nested_items);
-            }
-        }
-
-        // Module not found in inline scope
-        Err(CrateInfoError::ModuleNotFound {
-            module_path: inline_scope.join("::"),
-        })
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use test_case::test_case;
-
-    fn items_from(code: &str) -> Vec<Item> {
-        syn::parse_file(code).unwrap().items
-    }
 
     #[test]
     fn base_dir_mod_rs_returns_parent() {
@@ -1234,129 +965,6 @@ mod tests {
     }
 
     #[test]
-    fn find_nested_inline_module_empty_parts_returns_file() {
-        let items = items_from("pub fn foo() {}");
-        let path = Path::new("/fake/file.rs");
-        let mut cache = ParseCache::new();
-        assert_eq!(
-            CrateInfo::find_nested_inline_module(Path::new("/fake"), &items, &[], path, &mut cache)
-                .unwrap(),
-            Some(path.to_path_buf())
-        );
-    }
-
-    #[test]
-    fn find_nested_inline_module_finds_existing_module() {
-        let items = items_from("pub mod foo { pub fn inner() {} }");
-        let path = Path::new("/fake/file.rs");
-        let mut cache = ParseCache::new();
-        assert_eq!(
-            CrateInfo::find_nested_inline_module(
-                Path::new("/fake"),
-                &items,
-                &["foo"],
-                path,
-                &mut cache
-            )
-            .unwrap(),
-            Some(path.to_path_buf())
-        );
-    }
-
-    #[test]
-    fn find_nested_inline_module_returns_none_for_missing() {
-        let items = items_from("pub fn foo() {}");
-        let mut cache = ParseCache::new();
-        assert!(
-            CrateInfo::find_nested_inline_module(
-                Path::new("/f"),
-                &items,
-                &["missing"],
-                Path::new("/f.rs"),
-                &mut cache
-            )
-            .unwrap()
-            .is_none()
-        );
-    }
-
-    #[test]
-    fn find_nested_inline_module_finds_nested() {
-        let items = items_from("pub mod outer { pub mod inner { pub fn f() {} } }");
-        let path = Path::new("/fake/file.rs");
-        let mut cache = ParseCache::new();
-        assert_eq!(
-            CrateInfo::find_nested_inline_module(
-                Path::new("/fake"),
-                &items,
-                &["outer", "inner"],
-                path,
-                &mut cache
-            )
-            .unwrap(),
-            Some(path.to_path_buf())
-        );
-    }
-
-    #[test]
-    fn find_nested_inline_module_returns_none_for_missing_nested() {
-        let items = items_from("pub mod outer {}");
-        let mut cache = ParseCache::new();
-        assert!(
-            CrateInfo::find_nested_inline_module(
-                Path::new("/f"),
-                &items,
-                &["outer", "nonexistent"],
-                Path::new("/f.rs"),
-                &mut cache
-            )
-            .unwrap()
-            .is_none()
-        );
-    }
-
-    #[test]
-    fn get_inline_module_items_empty_scope_returns_all_items() {
-        let items = items_from("pub fn foo() {} pub struct Bar;");
-        let result = CrateInfo::get_inline_module_items(&items, &[]).unwrap();
-        assert_eq!(result.len(), 2);
-    }
-
-    #[test]
-    fn get_inline_module_items_finds_named_module() {
-        let items = items_from("pub mod foo { pub fn inner() {} pub struct S; }");
-        let result = CrateInfo::get_inline_module_items(&items, &["foo".to_owned()]).unwrap();
-        assert_eq!(result.len(), 2);
-    }
-
-    #[test]
-    fn get_inline_module_items_finds_nested_scope() {
-        let items = items_from("pub mod a { pub mod b { pub fn deep() {} } }");
-        let result =
-            CrateInfo::get_inline_module_items(&items, &["a".to_owned(), "b".to_owned()]).unwrap();
-        assert_eq!(result.len(), 1);
-    }
-
-    #[test]
-    fn get_inline_module_items_returns_error_for_missing_module() {
-        let items = items_from("pub fn foo() {}");
-        let err = CrateInfo::get_inline_module_items(&items, &["nonexistent".to_owned()])
-            .err()
-            .unwrap();
-        assert!(matches!(err, CrateInfoError::ModuleNotFound { .. }));
-    }
-
-    #[test]
-    fn get_inline_module_items_returns_error_for_missing_nested() {
-        let items = items_from("pub mod a { pub fn foo() {} }");
-        let err =
-            CrateInfo::get_inline_module_items(&items, &["a".to_owned(), "missing".to_owned()])
-                .err()
-                .unwrap();
-        assert!(matches!(err, CrateInfoError::ModuleNotFound { .. }));
-    }
-
-    #[test]
     fn test_validate_segment_valid() {
         assert!(CrateInfo::validate_segment("foo").is_ok());
         assert!(CrateInfo::validate_segment("my_module").is_ok());
@@ -1429,152 +1037,110 @@ mod tests {
         assert!(message.starts_with(&expected), "{message}");
     }
 
-    #[test]
-    fn resolve_module_parts_empty_parts_returns_none() {
-        let dir = tempfile::tempdir().unwrap();
+    // ── Path lookup: where the variants of a module stand ────────────────────
+
+    /// `<file relative to dir>[::<inline scope>] <visibility>` for each variant of
+    /// the module `path` below the target root `root`.
+    fn variants_of(dir: &Path, root: &str, path: &str, include_tests: bool) -> Result<Vec<String>> {
+        let segments: Vec<&str> = path.split("::").collect();
         let mut cache = ParseCache::new();
-        let result = CrateInfo::resolve_module_parts(dir.path(), &[], None, &mut cache).unwrap();
-        assert!(result.is_none());
+        let variants =
+            CrateInfo::find_variants(&dir.join(root), &segments, include_tests, &mut cache)?;
+        Ok(variants
+            .iter()
+            .map(|variant| {
+                let mut place = vec![
+                    variant
+                        .file
+                        .strip_prefix(dir)
+                        .unwrap()
+                        .display()
+                        .to_string(),
+                ];
+                place.extend(variant.inline_scope.iter().cloned());
+                let visibility = variant.visibility.to_string();
+                format!("{} {visibility}", place.join("::"))
+                    .trim_end()
+                    .to_owned()
+            })
+            .collect())
     }
 
-    /// Regression: `tool.rs` beside itself is the probe for a module `tool` of the
-    /// target it roots, but a module never lives in its parent's file: `tool` is
-    /// whatever `tool.rs` declares inline under that name, or nothing.
-    #[test_case("mod tool { pub mod inner {} }", &["tool", "inner"], true; "inline child of the namesake")]
-    #[test_case("mod tool { pub mod inner {} }", &["tool"], true; "the inline namesake")]
-    #[test_case("fn main() {}", &["tool"], false; "no namesake declared")]
-    fn resolve_module_parts_does_not_take_the_root_file_for_its_namesake(
-        root_source: &str,
-        parts: &[&str],
-        found: bool,
-    ) {
+    #[test_case(&[("lib.rs", "pub mod foo;"), ("foo.rs", "")], "foo", &["foo.rs pub"]; "foo.rs")]
+    #[test_case(&[("lib.rs", "mod foo;"), ("foo/mod.rs", "")], "foo", &["foo/mod.rs"]; "foo/mod.rs")]
+    #[test_case(
+        &[("lib.rs", "mod foo;"), ("foo.rs", "pub(crate) mod sub;"), ("foo/sub.rs", "")],
+        "foo::sub", &["foo/sub.rs pub(crate)"]; "below foo.rs")]
+    #[test_case(
+        &[("lib.rs", "mod foo;"), ("foo/mod.rs", "mod sub;"), ("foo/sub.rs", "")],
+        "foo::sub", &["foo/sub.rs"]; "below foo/mod.rs")]
+    #[test_case(
+        &[("lib.rs", "mod foo;"), ("foo.rs", "pub mod inner {}")],
+        "foo::inner", &["foo.rs::inner pub"]; "inline in a file")]
+    #[test_case(&[("lib.rs", "pub mod foo {}")], "foo", &["lib.rs::foo pub"]; "inline in the root")]
+    #[test_case(
+        &[("lib.rs", "mod foo { mod bar { mod baz; } }"), ("foo/bar/baz.rs", "")],
+        "foo::bar::baz", &["foo/bar/baz.rs"]; "a file below inline modules")]
+    #[test_case(&[("lib.rs", "")], "foo", &[]; "missing")]
+    #[test_case(&[("lib.rs", "mod foo;"), ("foo.rs", "")], "foo::bar", &[]; "missing below a file")]
+    #[test_case(&[("lib.rs", "mod foo {}")], "foo::bar", &[]; "missing below an inline module")]
+    #[test_case(&[("lib.rs", "mod foo;")], "foo", &[]; "declared without a file")]
+    // `tool.rs` beside itself is where `mod tool;` would look, but a module never
+    // lives in its parent's file.
+    #[test_case(&[("lib.rs", "")], "lib", &[]; "the root is not its own child")]
+    #[test_case(
+        &[("lib.rs", "mod lib { mod inner {} }")], "lib::inner", &["lib.rs::lib::inner"];
+        "inline namesake of the root file")]
+    #[test_case(
+        &[("lib.rs", "mod foo {}"), ("foo.rs", "")], "foo", &["lib.rs::foo"];
+        "an undeclared file beside an inline module")]
+    #[test_case(
+        &[("lib.rs", "#[cfg(unix)] pub mod foo; #[cfg(windows)] mod foo {}"), ("foo.rs", "")],
+        "foo", &["foo.rs pub", "lib.rs::foo"]; "a file and an inline variant")]
+    #[test_case(
+        &[("lib.rs", "#[cfg(unix)] mod foo {} #[cfg(windows)] mod foo {}")],
+        "foo", &["lib.rs::foo"]; "inline variants in one file share a place")]
+    #[test_case(
+        &[("lib.rs", "#[cfg(unix)] mod foo; #[cfg(windows)] mod foo { mod q {} }"), ("foo.rs", "mod p {}")],
+        "foo::q", &["lib.rs::foo::q"]; "a child of the inline variant only")]
+    #[test_case(
+        &[("lib.rs", "#[cfg(unix)] mod foo; #[cfg(windows)] mod foo { mod p; }"), ("foo.rs", "mod p {}"), ("foo/p.rs", "")],
+        "foo::p", &["foo.rs::p", "foo/p.rs"]; "a child of both variants")]
+    #[test_case(
+        &[("lib.rs", "m! { mod foo; }"), ("foo.rs", "pub mod bar;"), ("foo/bar.rs", "")],
+        "foo::bar", &["foo/bar.rs pub"]; "below a file declared by a macro")]
+    fn finds_every_variant(files: &[(&str, &str)], path: &str, expected: &[&str]) {
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("tool.rs");
-        fs::write(&root, root_source).unwrap();
-
-        let mut cache = ParseCache::new();
-        let result =
-            CrateInfo::resolve_module_parts(dir.path(), parts, Some(&root), &mut cache).unwrap();
-
-        assert_eq!(result, found.then_some(root), "{parts:?}");
+        write_files(dir.path(), files);
+        assert_eq!(
+            variants_of(dir.path(), "lib.rs", path, false).unwrap(),
+            expected
+        );
     }
 
-    #[test]
-    fn resolve_module_parts_2018_style_foo_rs() {
+    /// Without tests, a variant behind `#[cfg(test)]` counts only if the path names
+    /// nothing else.
+    #[test_case(
+        "#[cfg(test)] mod foo; #[cfg(not(test))] mod foo {}", "foo",
+        &["lib.rs::foo"], &["foo.rs", "lib.rs::foo"]; "a file of tests")]
+    #[test_case(
+        "#[cfg(test)] mod foo {} #[cfg(not(test))] mod foo;", "foo",
+        &["foo.rs"], &["lib.rs::foo", "foo.rs"]; "an inline mock")]
+    #[test_case("#[cfg(test)] pub mod foo;", "foo", &["foo.rs pub"], &["foo.rs pub"]; "tests only")]
+    fn finds_test_variants(code: &str, path: &str, without: &[&str], with: &[&str]) {
         let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("foo.rs");
-        fs::write(&file, "").unwrap();
-
-        let mut cache = ParseCache::new();
-        let result =
-            CrateInfo::resolve_module_parts(dir.path(), &["foo"], None, &mut cache).unwrap();
-        assert_eq!(result, Some(file));
-    }
-
-    #[test]
-    fn resolve_module_parts_legacy_mod_rs() {
-        let dir = tempfile::tempdir().unwrap();
-        let mod_dir = dir.path().join("bar");
-        fs::create_dir(&mod_dir).unwrap();
-        let file = mod_dir.join("mod.rs");
-        fs::write(&file, "").unwrap();
-
-        let mut cache = ParseCache::new();
-        let result =
-            CrateInfo::resolve_module_parts(dir.path(), &["bar"], None, &mut cache).unwrap();
-        assert_eq!(result, Some(file));
-    }
-
-    #[test]
-    fn resolve_module_parts_nested_via_companion_dir() {
-        // foo.rs + foo/ companion directory — submodule is in foo/sub.rs
-        let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("foo.rs"), "").unwrap();
-        let sub_dir = dir.path().join("foo");
-        fs::create_dir(&sub_dir).unwrap();
-        let sub_file = sub_dir.join("sub.rs");
-        fs::write(&sub_file, "").unwrap();
-
-        let mut cache = ParseCache::new();
-        let result =
-            CrateInfo::resolve_module_parts(dir.path(), &["foo", "sub"], None, &mut cache).unwrap();
-        assert_eq!(result, Some(sub_file));
-    }
-
-    #[test]
-    fn resolve_module_parts_nested_via_legacy_subdir() {
-        // bar/mod.rs + bar/sub.rs
-        let dir = tempfile::tempdir().unwrap();
-        let bar_dir = dir.path().join("bar");
-        fs::create_dir(&bar_dir).unwrap();
-        fs::write(bar_dir.join("mod.rs"), "").unwrap();
-        let sub_file = bar_dir.join("sub.rs");
-        fs::write(&sub_file, "").unwrap();
-
-        let mut cache = ParseCache::new();
-        let result =
-            CrateInfo::resolve_module_parts(dir.path(), &["bar", "sub"], None, &mut cache).unwrap();
-        assert_eq!(result, Some(sub_file));
-    }
-
-    #[test]
-    fn resolve_module_parts_inline_fallback_when_no_companion_dir() {
-        // foo.rs exists (with inline mod inner {}), no foo/ directory
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("foo.rs");
-        fs::write(&file, "pub mod inner {}").unwrap();
-
-        let mut cache = ParseCache::new();
-        let result =
-            CrateInfo::resolve_module_parts(dir.path(), &["foo", "inner"], None, &mut cache)
-                .unwrap();
-        assert_eq!(result, Some(file));
+        write_files(dir.path(), &[("lib.rs", code), ("foo.rs", "")]);
+        let found = |tests| variants_of(dir.path(), "lib.rs", path, tests).unwrap();
+        assert_eq!(found(false), without);
+        assert_eq!(found(true), with);
     }
 
     #[test]
-    fn resolve_module_parts_inline_module_via_root_file() {
-        // root_file contains `mod tests {}`, no tests.rs on disk
+    fn find_variants_rejects_an_invalid_segment() {
         let dir = tempfile::tempdir().unwrap();
-        let lib_rs = dir.path().join("lib.rs");
-        fs::write(&lib_rs, "pub mod tests {}").unwrap();
-
-        let mut cache = ParseCache::new();
-        let result =
-            CrateInfo::resolve_module_parts(dir.path(), &["tests"], Some(&lib_rs), &mut cache)
-                .unwrap();
-        assert_eq!(result, Some(lib_rs));
-    }
-
-    #[test]
-    fn resolve_module_parts_returns_none_for_nonexistent() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut cache = ParseCache::new();
-        let result =
-            CrateInfo::resolve_module_parts(dir.path(), &["missing"], None, &mut cache).unwrap();
-        assert!(result.is_none());
-    }
-
-    #[test]
-    fn resolve_module_parts_rejects_invalid_segment() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut cache = ParseCache::new();
-        let err =
-            CrateInfo::resolve_module_parts(dir.path(), &[".."], None, &mut cache).unwrap_err();
+        write_files(dir.path(), &[("lib.rs", "")]);
+        let err = variants_of(dir.path(), "lib.rs", "..", false).unwrap_err();
         assert!(matches!(err, CrateInfoError::InvalidModuleSegment { .. }));
-    }
-
-    #[test]
-    fn resolve_module_parts_inline_module_not_found_returns_none() {
-        // foo.rs exists but has no inline mod missing {}
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("foo.rs");
-        fs::write(&file, "pub fn bar() {}").unwrap();
-
-        let mut cache = ParseCache::new();
-        let result =
-            CrateInfo::resolve_module_parts(dir.path(), &["foo", "missing"], None, &mut cache)
-                .unwrap();
-        assert!(result.is_none());
     }
 
     // ── ModuleVisibility conversion ──────────────────────────────────────────
@@ -1749,8 +1315,12 @@ mod tests {
         let info = fixture_crate_info();
         let mut cache = ParseCache::new();
         assert_eq!(
-            info.split_inline_scope("app_only", &fixture_src("app.rs"), &mut cache),
-            (String::new(), vec!["app_only".to_owned()])
+            info.split_inline_scope(
+                "bin@modules-cli::app_only",
+                &fixture_src("app.rs"),
+                &mut cache
+            ),
+            ("bin@modules-cli".to_owned(), vec!["app_only".to_owned()])
         );
     }
 
@@ -1766,38 +1336,28 @@ mod tests {
 
     /// Regression: resolving an inline module must reuse the shared
     /// `ParseCache` instead of re-reading and re-parsing the containing file.
-    /// `inline_modules::outer` is itself inline (only `file_child` under it is
-    /// file-based), so resolving it always falls through to the
-    /// `check_inline_module` path that has to open `inline_modules.rs` to find
-    /// the `mod outer { ... }` declaration.
     #[test]
-    fn resolve_module_path_to_file_reuses_parse_cache_for_inline_lookup() {
+    fn module_variants_parses_each_file_on_the_way_once() {
         let info = fixture_crate_info();
         let mut cache = ParseCache::new();
 
-        info.resolve_module_path_to_file("inline_modules::outer", &mut cache)
+        info.module_variants("inline_modules::outer", false, &mut cache)
             .unwrap();
 
-        assert_eq!(
-            cache.len(),
-            1,
-            "inline lookup through check_inline_module must populate the shared ParseCache"
-        );
+        // `lib.rs` declares `inline_modules`, `inline_modules.rs` holds `outer`.
+        assert_eq!(cache.len(), 2);
     }
 
-    /// Each input reaches the empty-path guard of a different resolver: the
-    /// entry point itself, the library-root branch with nothing after `lib::`,
-    /// and the target-root branch with nothing after `bin@modules::` or
-    /// `test@integration::`.
+    /// No path at all, and nothing after the root of each kind of target.
     #[test_case("" ; "entry point")]
     #[test_case("lib::" ; "library root remainder")]
     #[test_case("bin@modules::" ; "binary root remainder")]
     #[test_case("test@integration::" ; "test root remainder")]
-    fn resolve_module_rejects_empty_path(module_path: &str) {
+    fn module_variants_rejects_empty_path(module_path: &str) {
         let info = fixture_crate_info();
         let mut cache = ParseCache::new();
 
-        let err = info.resolve_module(module_path, &mut cache).unwrap_err();
+        let err = info.module_file(module_path, &mut cache).unwrap_err();
 
         assert!(
             matches!(err, CrateInfoError::EmptyModulePath),
@@ -1810,11 +1370,11 @@ mod tests {
     #[test_case("bin@modules-cli", "src/app.rs" ; "binary root")]
     #[test_case("test@integration", "tests/integration.rs" ; "test root")]
     #[test_case("test@integration::helpers", "tests/helpers.rs" ; "module of a test")]
-    fn resolve_module_reaches_a_target_by_its_root(module_path: &str, expected: &str) {
+    fn module_variants_reaches_a_target_by_its_root(module_path: &str, expected: &str) {
         let info = fixture_crate_info();
         let mut cache = ParseCache::new();
 
-        let file = info.resolve_module(module_path, &mut cache).unwrap();
+        let file = info.module_file(module_path, &mut cache).unwrap();
 
         assert!(file.ends_with(expected), "{module_path}: {file:?}");
     }
@@ -1824,11 +1384,11 @@ mod tests {
     /// binary `integration`.
     #[test_case("test@modules" ; "test root named like a binary")]
     #[test_case("bin@integration" ; "binary root named like a test")]
-    fn resolve_module_does_not_take_a_root_for_another_kind(module_path: &str) {
+    fn module_variants_does_not_take_a_root_for_another_kind(module_path: &str) {
         let info = fixture_crate_info();
         let mut cache = ParseCache::new();
 
-        let err = info.resolve_module(module_path, &mut cache).unwrap_err();
+        let err = info.module_file(module_path, &mut cache).unwrap_err();
 
         assert!(err.is_module_not_found(), "{module_path}: {err:?}");
     }
@@ -1836,12 +1396,12 @@ mod tests {
     /// Regression: a module path resolved twice must hit the memo instead of
     /// probing the filesystem again.
     #[test]
-    fn resolve_module_memoizes_repeated_lookups() {
+    fn module_variants_memoizes_repeated_lookups() {
         let info = fixture_crate_info();
         let mut cache = ParseCache::new();
 
-        let first = info.resolve_module("inline_modules", &mut cache).unwrap();
-        let second = info.resolve_module("inline_modules", &mut cache).unwrap();
+        let first = info.module_file("inline_modules", &mut cache).unwrap();
+        let second = info.module_file("inline_modules", &mut cache).unwrap();
 
         assert_eq!(first, second);
         assert_eq!(
@@ -1853,42 +1413,22 @@ mod tests {
 
     /// The memo is keyed per module path — distinct paths keep distinct files.
     #[test]
-    fn resolve_module_cache_keeps_distinct_paths_separate() {
+    fn module_variants_cache_keeps_distinct_paths_separate() {
         let info = fixture_crate_info();
         let mut cache = ParseCache::new();
 
-        let parent = info.resolve_module("inline_modules", &mut cache).unwrap();
+        let parent = info.module_file("inline_modules", &mut cache).unwrap();
         let inline_child = info
-            .resolve_module("inline_modules::outer", &mut cache)
+            .module_file("inline_modules::outer", &mut cache)
             .unwrap();
         let file_child = info
-            .resolve_module("inline_modules::outer::file_child", &mut cache)
+            .module_file("inline_modules::outer::file_child", &mut cache)
             .unwrap();
 
         // `outer` is inline in inline_modules.rs, `file_child` is a real file.
         assert_eq!(parent, inline_child);
         assert_ne!(parent, file_child);
         assert_eq!(info.cached_module_count(), 3);
-    }
-
-    /// `split_inline_scope` peels prefixes shortest-first, resolving each one.
-    /// Every distinct prefix must be resolved at most once across repeated
-    /// splits of paths sharing that prefix.
-    #[test]
-    fn split_inline_scope_resolves_each_prefix_once() {
-        let info = fixture_crate_info();
-        let mut cache = ParseCache::new();
-        let src = fixture_src("inline_modules.rs");
-
-        info.split_inline_scope("inline_modules::outer", &src, &mut cache);
-        let after_first = info.cached_module_count();
-        info.split_inline_scope("inline_modules::outer", &src, &mut cache);
-
-        assert_eq!(
-            info.cached_module_count(),
-            after_first,
-            "re-splitting the same path must not resolve any prefix again"
-        );
     }
 
     /// The root directory is canonicalized once per directory, not once per
@@ -1898,8 +1438,8 @@ mod tests {
         let info = fixture_crate_info();
         let mut cache = ParseCache::new();
 
-        info.resolve_module("inline_modules", &mut cache).unwrap();
-        info.resolve_module("visibility", &mut cache).unwrap();
+        info.module_file("inline_modules", &mut cache).unwrap();
+        info.module_file("visibility", &mut cache).unwrap();
 
         assert_eq!(
             info.canonical_dir_count(),
@@ -1936,7 +1476,7 @@ mod tests {
     /// An inline module resolves from the parse cache, so when its file is gone
     /// from disk the containment check is the first to notice: nothing was read.
     #[test]
-    fn resolve_module_reports_canonicalize_error_for_deleted_file() {
+    fn module_variants_reports_canonicalize_error_for_deleted_file() {
         let dir = tempfile::tempdir().unwrap();
         write_files(
             dir.path(),
@@ -1950,10 +1490,10 @@ mod tests {
         );
         let info = CrateInfo::new(dir.path()).unwrap();
         let mut cache = ParseCache::new();
-        let lib_file = info.resolve_module("a", &mut cache).unwrap();
+        let lib_file = info.module_file("a", &mut cache).unwrap();
         fs::remove_file(&lib_file).unwrap();
 
-        let err = info.resolve_module("b", &mut cache).unwrap_err();
+        let err = info.module_file("b", &mut cache).unwrap_err();
 
         assert!(
             matches!(&err, CrateInfoError::Canonicalize { path, .. } if *path == lib_file),

@@ -48,7 +48,6 @@ bin@crawk::format::why_cmd -> lib
 bin@crawk::logger -> bin@crawk::cli
 discover -> cache
 discover -> constants
-discover -> module_path
 discover::module_tree -> cache
 discover::module_tree -> constants
 discover::module_tree -> discover
@@ -82,6 +81,7 @@ parser -> reference
 parser -> utils
 parser::visitor -> constants
 parser::visitor -> reference
+parser::visitor -> utils
 reference -> constants
 resolve -> cache
 resolve -> constants

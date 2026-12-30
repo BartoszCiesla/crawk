@@ -811,7 +811,13 @@ impl Analyzer {
         let target_scope = Rc::new(self.target_scope(target.as_ref()));
 
         let file_root = self.build_file_root_map(&modules);
-        let parsed = self.parse_all_modules(modules, &file_root, children_map, &target_scope)?;
+        let parsed = self.parse_all_modules(
+            modules,
+            &file_root,
+            children_map,
+            &target_scope,
+            options.include_tests,
+        )?;
         // In a binary or test, a glob's `crate::` is that target's root.
         let target_root = target.as_ref().map(ToString::to_string);
         let dependencies = self.collect_references(options, parsed, target_root.as_deref());
@@ -884,15 +890,23 @@ impl Analyzer {
     }
 
     /// Parse each discovered module into its path and every reference found in it.
+    ///
+    /// A module declared under several `#[cfg]`s is listed once per declaration. It
+    /// is parsed once per file: the parser reads all bodies the file has for it.
     fn parse_all_modules(
         &mut self,
         modules: Vec<ModuleInfo>,
         file_root: &HashMap<PathBuf, String>,
         children_map: &HashMap<String, HashSet<String>>,
         target_scope: &Rc<TargetScope>,
+        include_tests: bool,
     ) -> Result<Vec<(String, Vec<TypeReference>)>> {
         let mut parsed = Vec::with_capacity(modules.len());
+        let mut seen = HashSet::new();
         for module in modules {
+            if !seen.insert((module.path().to_owned(), module.source().to_path_buf())) {
+                continue;
+            }
             let root_path = file_root.get(module.source()).ok_or_else(|| {
                 Self::analysis_failed(
                     &module,
@@ -932,7 +946,8 @@ impl Analyzer {
                     module.path(),
                     module.source(),
                     &inline_scope,
-                    scope,
+                    &scope,
+                    include_tests,
                     &mut self.parse_cache,
                 )
                 .map_err(|e| Self::analysis_failed(&module, e.to_string()))?;
@@ -956,15 +971,15 @@ impl Analyzer {
     /// Transform the crate-internal references among `parsed`: expand groups and
     /// resolve globs per the given options.
     ///
-    /// A module listed twice (`#[cfg]` variants of one `mod`) keeps the
-    /// references of its last entry.
+    /// A module listed twice, for a file and an inline `#[cfg]` variant of it, has
+    /// the references of both.
     fn collect_references(
         &mut self,
         options: &AnalysisOptions,
         parsed: Vec<(String, Vec<TypeReference>)>,
         target_root: Option<&str>,
     ) -> HashMap<String, HashSet<TypeReference>> {
-        let mut dependencies = HashMap::new();
+        let mut dependencies: HashMap<String, HashSet<TypeReference>> = HashMap::new();
         for (module, module_references) in parsed {
             debug!("Processing module: {}", module);
 
@@ -998,6 +1013,7 @@ impl Analyzer {
                             &r,
                             &module,
                             target_root,
+                            options.include_tests,
                             &self.crate_info,
                             &mut self.parse_cache,
                         );
@@ -1015,7 +1031,7 @@ impl Analyzer {
                 "Processing module: {module} complete, found {} references",
                 refs.len()
             );
-            dependencies.insert(module, refs);
+            dependencies.entry(module).or_default().extend(refs);
         }
         dependencies
     }
@@ -1603,6 +1619,7 @@ mod tests {
                 &HashMap::new(),
                 &HashMap::new(),
                 &target_scope,
+                false,
             )
             .unwrap_err();
 
@@ -1728,7 +1745,7 @@ mod tests {
             let children_map = Analyzer::build_children_map(&modules);
             let scope = Rc::new(analyzer.target_scope(Some(&target)));
             let references = analyzer
-                .parse_all_modules(modules, &file_root, &children_map, &scope)
+                .parse_all_modules(modules, &file_root, &children_map, &scope, false)
                 .unwrap();
             parsed.push((target.to_string(), references));
         }

@@ -14,6 +14,5 @@ crate::cache::ParseSourceError::Parse
 crate::cache::ParseSourceError::TooLarge
 crate::cache::{ParseCache, ParseSourceError}
 crate::constants::LIB_ROOT
-crate::module_path::target_root
 
 ----- stderr -----

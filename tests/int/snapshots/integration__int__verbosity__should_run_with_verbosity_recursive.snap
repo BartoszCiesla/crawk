@@ -24,7 +24,6 @@ crate::nesting::level1::level2::depth
 INFO Running crawk version
 INFO Crate root: fixtures/modules
 INFO Resolving module: 'lib'
-INFO Resolved 'lib' via library root
 INFO Module tree: '' → [MODULES]/src/lib.rs, recursive=true
 INFO Found submodule: 'file_module' → [MODULES]/src/file_module.rs
 INFO Found submodule: 'dir_module' → [MODULES]/src/dir_module/mod.rs
@@ -97,15 +96,14 @@ INFO Found submodule: 'crate_root_reexport' → [MODULES]/src/crate_root_reexpor
 INFO Found submodule: 'app_only' (inline)
 INFO Listed 87 modules across 3 targets
 INFO Resolving module: 'lib::nesting'
-INFO Resolved 'lib::nesting' via library root
 INFO Module tree: 'nesting' → [MODULES]/src/nesting/mod.rs, recursive=true
 INFO Found submodule: 'nesting::level1' → [MODULES]/src/nesting/level1/mod.rs
 INFO Found submodule: 'nesting::level1::level2' → [MODULES]/src/nesting/level1/level2/mod.rs
 INFO Found submodule: 'nesting::level1::level2::level3' → [MODULES]/src/nesting/level1/level2/level3.rs
+INFO Resolving module: 'lib::nesting'
 INFO Resolving module: 'lib::nesting::level1'
-INFO Resolved 'lib::nesting::level1' via library root
 INFO Resolving module: 'lib::nesting::level1::level2'
-INFO Resolved 'lib::nesting::level1::level2' via library root
+INFO Resolving module: 'lib::nesting::level1::level2::level3'
 INFO File root map: 4 files for 4 modules
 INFO Analyzing module: nesting (file: [MODULES]/src/nesting/mod.rs)
 INFO Parsed 'nesting': 2 references from [MODULES]/src/nesting/mod.rs

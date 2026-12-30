@@ -17,6 +17,5 @@ crate::cache::ParseSourceError::Io
 crate::cache::ParseSourceError::Parse
 crate::cache::ParseSourceError::TooLarge
 crate::constants::LIB_ROOT
-crate::module_path::target_root
 
 ----- stderr -----

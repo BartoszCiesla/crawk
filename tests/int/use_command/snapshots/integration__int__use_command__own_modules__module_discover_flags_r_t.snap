@@ -27,14 +27,15 @@ crate::discover::CrateInfoError::NoCrateRoot
 crate::discover::CrateInfoError::PackageNotFound
 crate::discover::CrateInfoError::PathTraversal
 crate::discover::ModuleInfo::new
+crate::discover::ModuleVariant::file
+crate::discover::ModuleVariant::root
 crate::discover::ModuleVisibility::Inherited
 crate::discover::ModuleVisibility::Public
 crate::discover::ModuleVisibility::from
 crate::discover::TargetKind::Lib
 crate::discover::module_tree::*
-crate::discover::{CrateInfo, CrateInfoError, ModuleInfo, ModuleVisibility, Result, TargetInfo, is_library_target}
+crate::discover::{CrateInfo, CrateInfoError, ModuleInfo, ModuleVariant, ModuleVisibility, Result, TargetInfo, is_library_target}
 crate::module_path::target_root
-crate::module_path::{split_parent, target_root}
-crate::utils::has_cfg_test
+crate::utils::{has_cfg_test, inline_module_bodies}
 
 ----- stderr -----

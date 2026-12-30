@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use crate::cache::{ParseCache, ParseSourceError};
-use crate::utils::descend_inline_module;
+use crate::utils::inline_module_bodies;
 
 use syn::File;
 use syn::visit::Visit;
@@ -113,10 +113,12 @@ impl CrateAnalyzer {
 
     /// Parses a single source file and collects type references.
     ///
-    /// When `inline_scope` is non-empty, the visitor is scoped to only the items
-    /// inside the target inline module instead of visiting the entire file.
-    /// For example, if parsing `glob_patterns::utilities` from `glob_patterns.rs`,
-    /// `inline_scope` would be `["utilities"]`.
+    /// When `inline_scope` is non-empty, only the items inside that inline module are
+    /// visited instead of the entire file. For example, if parsing
+    /// `glob_patterns::utilities` from `glob_patterns.rs`, `inline_scope` would be
+    /// `["utilities"]`. Declared more than once, under exclusive `#[cfg]`s, the module
+    /// has the references of all its bodies; those behind `#[cfg(test)]` count with
+    /// `include_tests` only (see [`inline_module_bodies`]).
     ///
     /// `scope` holds the module names that can lead a path in `module`.
     ///
@@ -127,25 +129,34 @@ impl CrateAnalyzer {
         module: &str,
         path: &Path,
         inline_scope: &[String],
-        scope: ModuleScope,
+        scope: &ModuleScope,
+        include_tests: bool,
         cache: &mut ParseCache,
     ) -> Result<Vec<TypeReference>> {
         let syntax: Rc<File> = cache.get_or_read(path)?;
 
-        let mut visitor = ModuleVisitor::new(module, scope, self.crate_name.clone());
-
-        if inline_scope.is_empty() {
-            visitor.visit_file(&syntax);
-        } else if let Some(items) = descend_inline_module(&syntax.items, inline_scope) {
-            visitor.visit_items(items);
-        } else {
+        let bodies = inline_module_bodies(&syntax.items, inline_scope, include_tests);
+        if bodies.is_empty() {
             return Err(AnalyzerError::InlineModuleNotFound {
                 path: path.to_path_buf(),
                 scope: inline_scope.to_vec(),
             });
         }
 
-        let result: Vec<TypeReference> = visitor.references.into_all().collect();
+        // Each body is a module of its own to rustc: neither its imports nor its
+        // child modules reach the other bodies.
+        let mut result: Vec<TypeReference> = Vec::new();
+        for body in bodies {
+            let scope = scope.within(body, include_tests);
+            let mut visitor = ModuleVisitor::new(module, scope, self.crate_name.clone());
+            if inline_scope.is_empty() {
+                visitor.visit_file(&syntax);
+            } else {
+                visitor.visit_items(body);
+            }
+            result.extend(visitor.references.into_all());
+        }
+
         info!(
             "Parsed '{module}': {} references from {}{}",
             result.len(),
@@ -535,7 +546,8 @@ mod tests {
                 "mod",
                 Path::new("/nonexistent/file.rs"),
                 &[],
-                ModuleScope::default(),
+                &ModuleScope::default(),
+                false,
                 &mut cache,
             )
             .unwrap_err();
@@ -549,7 +561,14 @@ mod tests {
         let analyzer = CrateAnalyzer::new(Some("test"));
         let mut cache = ParseCache::new();
         let err = analyzer
-            .parse_file("mod", f.path(), &[], ModuleScope::default(), &mut cache)
+            .parse_file(
+                "mod",
+                f.path(),
+                &[],
+                &ModuleScope::default(),
+                false,
+                &mut cache,
+            )
             .unwrap_err();
         assert!(matches!(err, AnalyzerError::Parse { .. }));
     }
@@ -566,7 +585,8 @@ mod tests {
                 "test::missing",
                 f.path(),
                 &["missing".to_owned()],
-                ModuleScope::default(),
+                &ModuleScope::default(),
+                false,
                 &mut cache,
             )
             .unwrap_err();
@@ -584,7 +604,14 @@ mod tests {
         let analyzer = CrateAnalyzer::new(Some("test"));
         let mut cache = ParseCache::new();
         let refs = analyzer
-            .parse_file("mod", f.path(), &[], ModuleScope::default(), &mut cache)
+            .parse_file(
+                "mod",
+                f.path(),
+                &[],
+                &ModuleScope::default(),
+                false,
+                &mut cache,
+            )
             .unwrap();
 
         let paths: Vec<String> = refs.iter().map(TypeReference::to_path_string).collect();
@@ -608,7 +635,14 @@ mod tests {
         let analyzer = CrateAnalyzer::new(Some("test"));
         let mut cache = ParseCache::new();
         let refs = analyzer
-            .parse_file("", f.path(), &[], ModuleScope::default(), &mut cache)
+            .parse_file(
+                "",
+                f.path(),
+                &[],
+                &ModuleScope::default(),
+                false,
+                &mut cache,
+            )
             .unwrap();
 
         let paths: Vec<String> = refs.iter().map(TypeReference::to_path_string).collect();
@@ -629,7 +663,14 @@ mod tests {
 
         let mut parse = |file: &NamedTempFile| -> Vec<String> {
             analyzer
-                .parse_file("m", file.path(), &[], ModuleScope::default(), &mut cache)
+                .parse_file(
+                    "m",
+                    file.path(),
+                    &[],
+                    &ModuleScope::default(),
+                    false,
+                    &mut cache,
+                )
                 .unwrap()
                 .iter()
                 .map(TypeReference::to_path_string)
@@ -656,7 +697,14 @@ mod tests {
         let analyzer = CrateAnalyzer::new(crate_name);
         let mut cache = ParseCache::new();
         let refs = analyzer
-            .parse_file("main", f.path(), &[], ModuleScope::default(), &mut cache)
+            .parse_file(
+                "main",
+                f.path(),
+                &[],
+                &ModuleScope::default(),
+                false,
+                &mut cache,
+            )
             .unwrap();
 
         let paths: Vec<String> = refs
@@ -667,6 +715,54 @@ mod tests {
         assert_eq!(paths, expected);
     }
 
+    /// Two bodies of one module, as under exclusive `#[cfg]`s: the child `kid` and the
+    /// import `x` of the first mean nothing in the second.
+    #[test]
+    fn parse_file_reads_every_body_of_an_inline_module_by_itself() {
+        let mut f = NamedTempFile::new().unwrap();
+        writeln!(
+            f,
+            "#[cfg(unix)] mod imp {{ mod kid; use crate::a as x; fn f() {{ x::A; kid::K; }} }}\n\
+             #[cfg(windows)] mod imp {{ use crate::b::B; fn f() {{ x::Y; kid::Z; }} }}\n\
+             #[cfg(test)] mod imp {{ use crate::mock::M; }}"
+        )
+        .unwrap();
+        f.flush().unwrap();
+        let analyzer = CrateAnalyzer::new(None);
+        let mut cache = ParseCache::new();
+        let scope = ModuleScope {
+            children: HashSet::from(["kid".to_owned()]),
+            root_children: HashSet::from(["kid".to_owned()]),
+            ..ModuleScope::default()
+        };
+        let mut paths = |include_tests| -> Vec<String> {
+            let refs = analyzer
+                .parse_file(
+                    "imp",
+                    f.path(),
+                    &["imp".to_owned()],
+                    &scope,
+                    include_tests,
+                    &mut cache,
+                )
+                .unwrap();
+            refs.iter()
+                .filter(|r| analyzer.is_crate_reference(r))
+                .map(TypeReference::to_path_string)
+                .collect()
+        };
+
+        let platforms = [
+            "crate::a as x",
+            "crate::a::A",
+            "crate::imp::kid::K",
+            "crate::b::B",
+            "crate::kid::Z",
+        ];
+        assert_eq!(paths(false), platforms);
+        assert_eq!(paths(true), [&platforms[..], &["crate::mock::M"]].concat());
+    }
+
     // The items of a `use` that starts with braces share no path, so each one
     // passes or fails the internal filter by itself.
     #[test]
@@ -674,7 +770,7 @@ mod tests {
         let mut f = NamedTempFile::new().unwrap();
         writeln!(
             f,
-            "use {{std::fmt, crate::a::X, kid::K, {{serde::de, tool::greet}}}};"
+            "mod kid; use {{std::fmt, crate::a::X, kid::K, {{serde::de, tool::greet}}}};"
         )
         .unwrap();
         f.flush().unwrap();
@@ -686,10 +782,11 @@ mod tests {
                 "user",
                 f.path(),
                 &[],
-                ModuleScope {
+                &ModuleScope {
                     children,
                     ..ModuleScope::default()
                 },
+                false,
                 &mut cache,
             )
             .unwrap();
@@ -710,7 +807,14 @@ mod tests {
         let analyzer = CrateAnalyzer::new(Some("test"));
         let mut cache = ParseCache::new();
         let err = analyzer
-            .parse_file("mod", f.path(), &[], ModuleScope::default(), &mut cache)
+            .parse_file(
+                "mod",
+                f.path(),
+                &[],
+                &ModuleScope::default(),
+                false,
+                &mut cache,
+            )
             .unwrap_err();
         assert!(matches!(
             err,

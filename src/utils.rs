@@ -1,36 +1,49 @@
 //! Shared utility functions used across multiple modules.
 
 use proc_macro2::TokenTree;
-use syn::{Attribute, Item, Meta};
+use syn::{Attribute, Item, ItemMod, Meta};
 
 use crate::constants::{ATTR_CFG, MODULE_NAME_TEST};
 
-/// Navigate the AST into nested inline modules by path segments.
+/// Finds every body of the inline module at `path` below `items`.
 ///
-/// Given `items` and a path like `["a", "b"]`, descends into `mod a { mod b { ... } }`
-/// and returns the items of the innermost matched module.
+/// One path can have several: `#[cfg(unix)] mod imp { … }` beside
+/// `#[cfg(windows)] mod imp { … }`, at any level. All of them count, whatever the
+/// `cfg`, except test code: without `include_tests`, a body standing behind a
+/// `#[cfg(test)]` is left out, unless `path` names nothing else.
 ///
-/// Returns `None` if `path` is empty, any segment is not found,
-/// or the matched module has no inline body (`mod foo;`).
-pub(crate) fn descend_inline_module<'a, T: AsRef<str>>(
+/// An empty `path` names `items` themselves. The result is empty if no variant has
+/// the module, or only as a file (`mod foo;`).
+pub(crate) fn inline_module_bodies<'a, T: AsRef<str>>(
     items: &'a [Item],
     path: &[T],
-) -> Option<&'a [Item]> {
-    let (head, tail) = path.split_first()?;
-    let head = head.as_ref();
-    for item in items {
-        if let Item::Mod(m) = item
-            && m.ident == head
-            && let Some((_, nested)) = &m.content
-        {
-            return if tail.is_empty() {
-                Some(nested)
-            } else {
-                descend_inline_module(nested, tail)
-            };
-        }
+    include_tests: bool,
+) -> Vec<&'a [Item]> {
+    let mut bodies = vec![(items, false)];
+    for segment in path {
+        bodies = bodies
+            .into_iter()
+            .flat_map(|(items, in_test)| {
+                items.iter().filter_map(move |item| match item {
+                    Item::Mod(ItemMod {
+                        attrs,
+                        ident,
+                        content: Some((_, body)),
+                        ..
+                    }) if ident == segment.as_ref() => {
+                        Some((body.as_slice(), in_test || has_cfg_test(attrs)))
+                    }
+                    _ => None,
+                })
+            })
+            .collect();
     }
-    None
+    let keep_tests = include_tests || bodies.iter().all(|(_, in_test)| *in_test);
+    bodies
+        .into_iter()
+        .filter(|(_, in_test)| keep_tests || !in_test)
+        .map(|(body, _)| body)
+        .collect()
 }
 
 /// Checks if a slice of attributes contains `#[cfg(test)]` or a compound form
@@ -76,6 +89,7 @@ pub(crate) fn has_cfg_test(attrs: &[Attribute]) -> bool {
 mod tests {
     use super::*;
     use syn::parse_quote;
+    use test_case::test_case;
 
     #[test]
     fn test_simple_cfg_test() {
@@ -140,61 +154,64 @@ mod tests {
         assert!(has_cfg_test(&attrs));
     }
 
-    // --- descend_inline_module ---
+    // --- inline_module_bodies ---
 
-    fn inline_mod(name: &str, items: &[Item]) -> Item {
-        let ident: syn::Ident = syn::parse_str(name).expect("valid ident");
-        Item::Mod(syn::parse_quote! { mod #ident { #(#items)* } })
+    /// The names of the structs in each body of the module at `path`.
+    fn bodies(code: &str, path: &[&str], include_tests: bool) -> Vec<String> {
+        let items = syn::parse_file(code).unwrap().items;
+        inline_module_bodies(&items, path, include_tests)
+            .into_iter()
+            .map(|body| {
+                body.iter()
+                    .filter_map(|item| match item {
+                        Item::Struct(item) => Some(item.ident.to_string()),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .collect()
     }
 
-    fn struct_item(name: &str) -> Item {
-        let ident: syn::Ident = syn::parse_str(name).expect("valid ident");
-        syn::parse_quote! { struct #ident; }
+    #[test_case("struct Top;", &[], &["Top"]; "an empty path names the items themselves")]
+    #[test_case("mod a { struct A; }", &["a"], &["A"]; "one level")]
+    #[test_case("mod a { mod b { struct B; } }", &["a", "b"], &["B"]; "two levels")]
+    #[test_case("mod a {}", &["a"], &[""]; "an empty body is a body")]
+    #[test_case("mod a {}", &["b"], &[]; "missing")]
+    #[test_case("mod a {}", &["a", "b"], &[]; "missing below an inline module")]
+    #[test_case("mod a;", &["a"], &[]; "a file module has no body here")]
+    #[test_case(
+        "#[cfg(unix)] mod a { struct U; } #[cfg(windows)] mod a { struct W; }",
+        &["a"], &["U", "W"]; "every variant")]
+    #[test_case(
+        "#[cfg(unix)] mod a { struct U; } #[cfg(windows)] mod a { mod b { struct W; } }",
+        &["a", "b"], &["W"]; "only the second variant has the child")]
+    #[test_case(
+        "#[cfg(unix)] mod a { mod b { struct X; } mod b { struct Y; } } \
+         #[cfg(windows)] mod a { mod b { struct Z; } }",
+        &["a", "b"], &["X", "Y", "Z"]; "variants inside variants")]
+    #[test_case(
+        "#[cfg(unix)] mod a; #[cfg(windows)] mod a { struct W; }",
+        &["a"], &["W"]; "the inline variant beside a file")]
+    fn inline_module_bodies_finds(code: &str, path: &[&str], expected: &[&str]) {
+        assert_eq!(bodies(code, path, false), expected);
     }
 
-    #[test]
-    fn descend_inline_module_finds_single_level() {
-        let inner = struct_item("Foo");
-        let items = vec![inline_mod("utils", &[inner])];
-        let result = descend_inline_module(&items, &["utils"]);
-        assert!(result.is_some());
-        assert_eq!(result.unwrap().len(), 1);
-    }
-
-    #[test]
-    fn descend_inline_module_finds_two_levels() {
-        let leaf = struct_item("Leaf");
-        let inner = inline_mod("inner", &[leaf]);
-        let items = vec![inline_mod("outer", &[inner])];
-        let result = descend_inline_module(&items, &["outer", "inner"]);
-        assert!(result.is_some());
-        assert_eq!(result.unwrap().len(), 1);
-    }
-
-    #[test]
-    fn descend_inline_module_empty_path_returns_none() {
-        let items = vec![struct_item("Foo")];
-        let empty: &[&str] = &[];
-        assert!(descend_inline_module(&items, empty).is_none());
-    }
-
-    #[test]
-    fn descend_inline_module_missing_segment_returns_none() {
-        let items = vec![inline_mod("present", &[])];
-        assert!(descend_inline_module(&items, &["absent"]).is_none());
-    }
-
-    #[test]
-    fn descend_inline_module_no_body_returns_none() {
-        // `mod foo;` — declaration without inline body
-        let items: Vec<Item> = vec![syn::parse_quote! { mod foo; }];
-        assert!(descend_inline_module(&items, &["foo"]).is_none());
-    }
-
-    #[test]
-    fn descend_inline_module_works_with_owned_strings() {
-        let items = vec![inline_mod("utils", &[struct_item("Bar")])];
-        let path: Vec<String> = vec!["utils".to_owned()];
-        assert!(descend_inline_module(&items, &path).is_some());
+    #[test_case(
+        "#[cfg(test)] mod a { struct T; } #[cfg(not(test))] mod a { struct P; }",
+        &["a"], &["P"], &["T", "P"]; "a test variant")]
+    #[test_case(
+        "#[cfg(test)] mod a { mod b { struct T; } } mod a { mod b { struct P; } }",
+        &["a", "b"], &["P"], &["T", "P"]; "below a test variant")]
+    #[test_case(
+        "mod a { #[cfg(test)] mod tests { struct T; } }",
+        &["a", "tests"], &["T"], &["T"]; "a path that only test code has")]
+    fn inline_module_bodies_with_and_without_tests(
+        code: &str,
+        path: &[&str],
+        without: &[&str],
+        with: &[&str],
+    ) {
+        assert_eq!(bodies(code, path, false), without);
+        assert_eq!(bodies(code, path, true), with);
     }
 }

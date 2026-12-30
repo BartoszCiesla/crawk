@@ -16,6 +16,6 @@ crate::cache::{ParseCache, ParseSourceError}
 crate::parser::visitor::ModuleVisitor
 crate::parser::visitor::{ModuleScope, TargetScope}
 crate::reference::TypeReference
-crate::utils::descend_inline_module
+crate::utils::inline_module_bodies
 
 ----- stderr -----

@@ -145,7 +145,7 @@ fn should_resolve_external_test_module_inside_inline_module_in_shallow_mode() {
 }
 
 /// An external `#[cfg(test)] mod tests;` with **no backing file** must not
-/// crash or fabricate output: `resolve_module_parts` returns `None`, the module
+/// crash or fabricate output: `resolve_child_file` returns `None`, the module
 /// is skipped (a `debug!` line), and analysis of the parent succeeds cleanly.
 ///
 /// Flat `#[test] fn` for the same reason as the sibling tests above.

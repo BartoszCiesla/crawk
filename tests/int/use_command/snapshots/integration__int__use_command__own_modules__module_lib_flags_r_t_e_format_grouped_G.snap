@@ -137,7 +137,6 @@ discover
  - crate::cache::ParseSourceError::Parse
  - crate::cache::ParseSourceError::TooLarge
  - crate::constants::LIB_ROOT
- - crate::module_path::target_root
 discover::module_tree
  - crate::cache::ParseCache
  - crate::constants::BIN_ROOT_PREFIX
@@ -154,6 +153,9 @@ discover::module_tree
  - crate::discover::CrateInfoError::PathTraversal
  - crate::discover::ModuleInfo
  - crate::discover::ModuleInfo::new
+ - crate::discover::ModuleVariant
+ - crate::discover::ModuleVariant::file
+ - crate::discover::ModuleVariant::root
  - crate::discover::ModuleVisibility
  - crate::discover::ModuleVisibility::Inherited
  - crate::discover::ModuleVisibility::Public
@@ -161,9 +163,9 @@ discover::module_tree
  - crate::discover::Result
  - crate::discover::TargetInfo
  - crate::discover::is_library_target
- - crate::module_path::split_parent
  - crate::module_path::target_root
  - crate::utils::has_cfg_test
+ - crate::utils::inline_module_bodies
 discover::module_tree::tests
  - crate::discover::TargetKind::Lib
 discover::tests
@@ -171,6 +173,7 @@ discover::tests
  - crate::discover::CrateInfoError
  - crate::discover::MetadataError
  - crate::discover::ModuleInfo
+ - crate::discover::ModuleVariant
  - crate::discover::ModuleVisibility
  - crate::discover::Result
  - crate::discover::TargetInfo
@@ -265,7 +268,7 @@ parser
  - crate::parser::visitor::ModuleVisitor
  - crate::parser::visitor::TargetScope
  - crate::reference::TypeReference
- - crate::utils::descend_inline_module
+ - crate::utils::inline_module_bodies
 parser::tests
  - crate::analyzer::expand_groups
  - crate::cache::MAX_FILE_BYTES
@@ -297,6 +300,7 @@ parser::visitor
  - crate::reference::PathPrefix::Super
  - crate::reference::TypeReference
  - crate::reference::TypeReference::new
+ - crate::utils::has_cfg_test
 parser::visitor::tests
  - crate::parser::visitor::CollectedReferences
  - crate::parser::visitor::ModuleScope
@@ -322,7 +326,7 @@ resolve
  - crate::reference::PathPrefix::None
  - crate::reference::TypeReference
  - crate::reference::TypeReference::new
- - crate::utils::descend_inline_module
+ - crate::utils::inline_module_bodies
 resolve::tests
  - crate::resolve::extract_public_items
  - crate::resolve::resolve_glob
@@ -409,8 +413,8 @@ utils
  - crate::constants::ATTR_CFG
  - crate::constants::MODULE_NAME_TEST
 utils::tests
- - crate::utils::descend_inline_module
  - crate::utils::has_cfg_test
+ - crate::utils::inline_module_bodies
 version
 
 ----- stderr -----

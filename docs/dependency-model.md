@@ -107,6 +107,13 @@ Starting from each target root, crawk follows `mod` declarations:
 - Every other `cfg` is **ignored**: `#[cfg(unix)] mod unix` and
   `#[cfg(windows)] mod windows` are both discovered, whatever the host, and so
   is code behind disabled features.
+- One module can be declared several times under exclusive `cfg`s, each time in a
+  file or inline: `#[cfg(unix)] mod imp;` beside
+  `#[cfg(not(unix))] mod imp { ... }`. These are **variants** of one module `imp`,
+  and all of them count, at any depth: its references, its child modules and the
+  items a `-G` glob lists are those of every variant together. `list` shows the
+  module once, with the file and visibility of the first variant. A variant behind
+  `#[cfg(test)]` is test code like any other and counts with `-t` only.
 - `#[path = "..."]` is **not supported**. A module declared that way is not
   discovered (`crawk use <it>` reports "not found"), and references to it fall
   back to `lib` (see [From reference to edge](#from-reference-to-edge)).
@@ -146,7 +153,8 @@ first segment is:
 
 - `crate`, `self` or `super`;
 - the name of a **direct child module** of the current module
-  (`use child::Item`, the 2018-edition relative form);
+  (`use child::Item`, the 2018-edition relative form). A child declared in one
+  `cfg` variant of the module leads paths in that variant only;
 - the name of a **top-level module** of the crate (`sibling::Item`, common under
   `use super::*;` in test modules), unless the name means something else there;
   see [below](#a-top-level-module-or-something-else);
@@ -304,7 +312,11 @@ path. It misses:
   `core`, `core::Mine` after `use super::*;` two levels below the root reads as the
   crate `core`, even when the parent module globs the root itself;
 - **conditional compilation**: every `cfg` branch counts except `cfg(test)`
-  modules, so a platform- or feature-gated edge is always present;
+  modules, so a platform- or feature-gated edge is always present, and a module
+  with several `cfg` variants has the edges of them all, though no build has;
+- **modules declared by a macro**: a `mod` inside `cfg_if! { ... }` or another
+  macro call is not discovered, so `list`, `deps` and `check` lack the module. `use`
+  finds it by name if its file is in the default place;
 - **`#[path]` modules**: not discovered; see [Discovery](#discovery);
 - **other crates**: workspace siblings are external. Run crawk once per
   package.

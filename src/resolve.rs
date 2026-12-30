@@ -25,7 +25,8 @@ use crate::constants::LIB_ROOT;
 use crate::discover::CrateInfo;
 use crate::module_path::{is_in_subtree, parent_module};
 use crate::reference::{PathPrefix, TypeReference};
-use crate::utils::descend_inline_module;
+use crate::utils::inline_module_bodies;
+use std::collections::BTreeSet;
 use std::path::Path;
 use syn::{Item, UseTree};
 use tracing::{debug, info};
@@ -44,55 +45,34 @@ use tracing::{debug, info};
 ///
 /// When `inline_module` is non-empty, descends into the named inline module(s)
 /// before extracting items. For example, `&["constants"]` extracts only from
-/// `pub mod constants { ... }` within the file. Note that `target_module` must
+/// `pub mod constants { ... }` within the file, from each of them if several are
+/// declared under exclusive `#[cfg]`s; those behind `#[cfg(test)]` count with
+/// `include_tests` only (see [`inline_module_bodies`]). Note that `target_module` must
 /// already contain the full path including any inline segments — this function
 /// does not adjust it while descending.
 #[must_use]
-pub(crate) fn extract_public_items(
+pub(crate) fn extract_public_items<T: AsRef<str>>(
     file_path: &Path,
-    inline_module: &[&str],
+    inline_module: &[T],
     target_module: &str,
     caller_module: &str,
+    include_tests: bool,
     cache: &mut ParseCache,
 ) -> Option<Vec<String>> {
     let file = cache.get_or_read(file_path).ok()?;
+    let bodies = inline_module_bodies(&file.items, inline_module, include_tests);
+    if bodies.is_empty() {
+        return None;
+    }
 
-    let items = if inline_module.is_empty() {
-        &file.items
-    } else {
-        return extract_from_inline_module(
-            &file.items,
-            inline_module,
-            target_module,
-            caller_module,
-        );
-    };
-
-    let result = collect_public_items(items, target_module, caller_module);
+    let result: Vec<String> = bodies
+        .into_iter()
+        .flat_map(|items| collect_public_items(items, target_module, caller_module))
+        .collect();
     info!(
-        "Extracted {} public items from {}",
+        "Extracted {} public items of '{target_module}' from {}",
         result.len(),
         file_path.display()
-    );
-    Some(result)
-}
-
-/// Descend into nested inline modules and extract public items from the target.
-fn extract_from_inline_module(
-    items: &[Item],
-    module_path: &[&str],
-    target_module: &str,
-    caller_module: &str,
-) -> Option<Vec<String>> {
-    let container = if module_path.is_empty() {
-        items
-    } else {
-        descend_inline_module(items, module_path)?
-    };
-    let result = collect_public_items(container, target_module, caller_module);
-    info!(
-        "Extracted {} public items from inline module '{target_module}'",
-        result.len()
     );
     Some(result)
 }
@@ -272,10 +252,14 @@ fn extract_use_names(tree: &UseTree, items: &mut Vec<String>) {
 /// visibility of `pub(super)` items in the target module. `target_root` is the
 /// root of the caller's binary or test (`bin@<name>`, `test@<name>`), if any:
 /// there, `crate::` means that target.
+///
+/// A module declared under several `#[cfg]`s gives the items of every variant;
+/// `include_tests` says whether one behind `#[cfg(test)]` counts.
 pub(crate) fn resolve_glob(
     reference: &TypeReference,
     caller_module: &str,
     target_root: Option<&str>,
+    include_tests: bool,
     crate_info: &CrateInfo,
     cache: &mut ParseCache,
 ) -> Vec<TypeReference> {
@@ -332,9 +316,8 @@ pub(crate) fn resolve_glob(
         _ => format!("{LIB_ROOT}::{target_module}"),
     };
 
-    // Resolve module path to file
-    let file_path = match crate_info.resolve_module_path_to_file(&module_path, cache) {
-        Ok(path) => path,
+    let variants = match crate_info.module_variants(&module_path, include_tests, cache) {
+        Ok(variants) => variants,
         Err(e) => {
             debug!(
                 "Cannot resolve glob for '{}': {e}",
@@ -344,26 +327,28 @@ pub(crate) fn resolve_glob(
         }
     };
 
-    // Determine if the target is an inline module within the file: whatever
-    // `split_inline_scope` reports below the file-backed prefix is the chain of
-    // `mod` names to descend through. The root leading `module_path` is never
-    // part of it.
-    let (_, inline_path) = crate_info.split_inline_scope(&module_path, &file_path, cache);
-    let inline_refs: Vec<&str> = inline_path.iter().map(String::as_str).collect();
-
     // `target_module` is the full crawk-internal path (including any inline
     // segments) of the module whose glob we're resolving — the target for
     // visibility checks. See `extract_public_items` docs for the path format.
-    let Some(public_items) = extract_public_items(
-        &file_path,
-        &inline_refs,
-        &target_module,
-        caller_module,
-        cache,
-    ) else {
-        debug!("Cannot parse '{}' for glob resolution", file_path.display());
+    let extracted: Option<Vec<Vec<String>>> = variants
+        .iter()
+        .map(|variant| {
+            extract_public_items(
+                &variant.file,
+                &variant.inline_scope,
+                &target_module,
+                caller_module,
+                include_tests,
+                cache,
+            )
+        })
+        .collect();
+    let Some(extracted) = extracted else {
+        debug!("Cannot parse '{module_path}' for glob resolution");
         return vec![reference.clone()];
     };
+    // Variants usually export the same names.
+    let public_items: BTreeSet<String> = extracted.into_iter().flatten().collect();
 
     info!("Glob resolved to {} public items", public_items.len());
 
@@ -393,7 +378,7 @@ mod tests {
     /// items declared in the file root collapses to "visible from anywhere"
     /// (super of the crate root = the crate root, which contains every module).
     fn extract(path: &Path, inline: &[&str]) -> Option<Vec<String>> {
-        extract_public_items(path, inline, "", "", &mut ParseCache::new())
+        extract_public_items(path, inline, "", "", false, &mut ParseCache::new())
     }
 
     /// Wrapper for tests that need to control caller/target modules explicitly.
@@ -403,7 +388,7 @@ mod tests {
         target: &str,
         caller: &str,
     ) -> Option<Vec<String>> {
-        extract_public_items(path, inline, target, caller, &mut ParseCache::new())
+        extract_public_items(path, inline, target, caller, false, &mut ParseCache::new())
     }
 
     #[test]

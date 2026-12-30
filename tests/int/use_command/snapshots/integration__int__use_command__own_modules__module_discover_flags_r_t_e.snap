@@ -33,6 +33,9 @@ crate::discover::CrateInfoError::PackageNotFound
 crate::discover::CrateInfoError::PathTraversal
 crate::discover::ModuleInfo
 crate::discover::ModuleInfo::new
+crate::discover::ModuleVariant
+crate::discover::ModuleVariant::file
+crate::discover::ModuleVariant::root
 crate::discover::ModuleVisibility
 crate::discover::ModuleVisibility::Inherited
 crate::discover::ModuleVisibility::Public
@@ -42,8 +45,8 @@ crate::discover::TargetInfo
 crate::discover::TargetKind::Lib
 crate::discover::is_library_target
 crate::discover::module_tree::*
-crate::module_path::split_parent
 crate::module_path::target_root
 crate::utils::has_cfg_test
+crate::utils::inline_module_bodies
 
 ----- stderr -----
