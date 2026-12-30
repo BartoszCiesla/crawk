@@ -131,7 +131,6 @@ impl Analyzer {
     ///
     /// Returns [`AnalysisError::InvalidCrateRoot`] if the path does not exist or is not a valid Rust project.
     /// Returns [`AnalysisError::CrateInfoError`] if there are issues retrieving crate metadata.
-    /// Returns [`AnalysisError::ModuleAnalysisFailed`] if there are issues initializing the crate analyzer.
     /// Returns `Ok(Analyzer)` if the crate root is valid and the analyzer is successfully initialized.
     ///
     /// # Examples
@@ -1345,7 +1344,10 @@ impl Analyzer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cache::MAX_FILE_BYTES;
+    use crate::discover::CrateInfoError;
     use crate::reference::PathSuffix;
+    use test_case::test_case;
 
     fn make_ref(segments: &[&str], suffix: PathSuffix) -> TypeReference {
         let base = TypeReference::new(segments.iter().copied());
@@ -1620,6 +1622,72 @@ mod tests {
             "Error analyzing module 'cli' (file 'src/lib.rs'): \
              no file root recorded for the source file"
         );
+    }
+
+    // --- unusable source files ---
+
+    /// Discovery reads every file before the parser does, so a file nobody can
+    /// use never comes back as `ModuleAnalysisFailed`.
+    #[test_case(
+        b"this is not valid rust !!!", None,
+        |e| matches!(e, CrateInfoError::ParseError { .. });
+        "syntax error"
+    )]
+    #[test_case(
+        b"\xff", None,
+        |e| matches!(e, CrateInfoError::FileRead { .. });
+        "not utf-8"
+    )]
+    #[test_case(
+        b"", Some(MAX_FILE_BYTES + 1),
+        |e| matches!(e, CrateInfoError::FileTooLarge { .. });
+        "oversized file"
+    )]
+    fn unusable_source_file_is_a_crate_info_error(
+        content: &[u8],
+        size: Option<u64>,
+        is_expected: fn(&CrateInfoError) -> bool,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir(root.join("src")).unwrap();
+        std::fs::write(
+            root.join("Cargo.toml"),
+            "[package]\nname = \"unusable\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[workspace]\n",
+        )
+        .unwrap();
+        std::fs::write(root.join("src/lib.rs"), "pub mod bad;\n").unwrap();
+        let bad = root.join("src/bad.rs");
+        std::fs::write(&bad, content).unwrap();
+        if let Some(size) = size {
+            let file = std::fs::OpenOptions::new().write(true).open(&bad).unwrap();
+            file.set_len(size).unwrap();
+        }
+
+        let mut errors = Vec::new();
+        for module in ["bad", "lib"] {
+            for recursive in [false, true] {
+                let options = AnalysisOptions {
+                    recursive,
+                    ..AnalysisOptions::default()
+                };
+                let result = Analyzer::new(root)
+                    .unwrap()
+                    .analyze_module(module, &options);
+                errors.push(result.unwrap_err());
+            }
+        }
+        let graph = Analyzer::new(root)
+            .unwrap()
+            .dependency_graph(&DependencyGraphOptions::default());
+        errors.push(graph.unwrap_err());
+
+        for error in errors {
+            assert!(
+                matches!(&error, AnalysisError::CrateInfoError(e) if is_expected(e)),
+                "{error:?}"
+            );
+        }
     }
 
     // --- same-named modules of different targets ---

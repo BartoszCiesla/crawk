@@ -21,6 +21,7 @@ analyzer -> reference
 analyzer -> resolve
 analyzer -> rules
 analyzer::tests -> analyzer
+analyzer::tests -> cache
 analyzer::tests -> discover
 analyzer::tests -> reference
 bin@crawk -> bin@crawk::cli

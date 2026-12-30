@@ -23,7 +23,8 @@ pub(crate) use visitor::{ModuleScope, TargetScope};
 
 /// Errors that can occur while reading or parsing a Rust source file.
 ///
-/// Returned as the `source` field of [`AnalysisError::ModuleAnalysisFailed`](crate::AnalysisError::ModuleAnalysisFailed).
+/// Internal to the crate: library callers see only its text, in the `message`
+/// field of [`AnalysisError::ModuleAnalysisFailed`](crate::AnalysisError::ModuleAnalysisFailed).
 #[derive(Debug, Error)]
 pub(crate) enum AnalyzerError {
     /// The source file could not be read from disk.

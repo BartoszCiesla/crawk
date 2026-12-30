@@ -39,10 +39,13 @@ crate::discover::CrateInfo::new
 crate::discover::CrateInfoError
 crate::discover::CrateInfoError::Canonicalize
 crate::discover::CrateInfoError::EmptyModulePath
+crate::discover::CrateInfoError::FileRead
+crate::discover::CrateInfoError::FileTooLarge
 crate::discover::CrateInfoError::InvalidModuleSegment
 crate::discover::CrateInfoError::ModuleNotFound
 crate::discover::CrateInfoError::NoCrateRoot
 crate::discover::CrateInfoError::PackageNotFound
+crate::discover::CrateInfoError::ParseError
 crate::discover::CrateInfoError::PathTraversal
 crate::discover::MetadataError
 crate::discover::ModuleInfo

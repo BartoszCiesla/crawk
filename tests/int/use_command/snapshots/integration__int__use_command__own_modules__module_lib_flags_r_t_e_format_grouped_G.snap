@@ -113,6 +113,11 @@ analyzer
 analyzer::tests
  - crate::analyzer::Analyzer
  - crate::analyzer::expand_groups
+ - crate::cache::MAX_FILE_BYTES
+ - crate::discover::CrateInfoError
+ - crate::discover::CrateInfoError::FileRead
+ - crate::discover::CrateInfoError::FileTooLarge
+ - crate::discover::CrateInfoError::ParseError
  - crate::discover::ModuleVisibility::Public
  - crate::reference::PathSuffix
  - crate::reference::PathSuffix::Alias

@@ -48,14 +48,19 @@ pub enum AnalysisError {
     #[error(transparent)]
     CrateInfoError(#[from] CrateInfoError),
 
-    /// Error analyzing a specific module — includes module name and file for context.
+    /// A discovered module could not be analyzed: its inline body or its file's
+    /// root module was not found.
+    ///
+    /// A source file that cannot be read or parsed is reported by discovery, as
+    /// [`CrateInfoError::FileRead`], [`CrateInfoError::FileTooLarge`] or
+    /// [`CrateInfoError::ParseError`] inside [`AnalysisError::CrateInfoError`].
     #[error("Error analyzing module '{module_path}' (file '{file}'): {message}")]
     ModuleAnalysisFailed {
         /// The Rust module path being analyzed (e.g. `crate::parser::visitor`).
         module_path: String,
         /// The source file being parsed.
         file: PathBuf,
-        /// Human-readable description of the parse or read error.
+        /// Human-readable description of what went wrong.
         message: String,
     },
 
