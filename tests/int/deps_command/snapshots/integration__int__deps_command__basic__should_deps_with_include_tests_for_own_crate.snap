@@ -139,6 +139,7 @@ rules::load::tests -> graph
 rules::load::tests -> rules::load
 rules::tests -> rules
 test@integration::int::bin_names -> test@integration::common
+test@integration::int::cfg_variants -> test@integration::int::bin_names
 test@integration::int::check_command::basic -> test@integration::common
 test@integration::int::check_command::config -> test@integration::common
 test@integration::int::check_command::cycles -> test@integration::common

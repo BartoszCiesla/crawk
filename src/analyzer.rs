@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::{Debug, Formatter, Result as FmtResult};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use tracing::{debug, error, info, trace, warn};
+use tracing::{debug, info, trace, warn};
 
 /// Expand grouped and aliased imports into individual references.
 ///
@@ -944,15 +944,8 @@ impl Analyzer {
         Ok(parsed)
     }
 
-    /// Logs that `module` could not be analysed and builds the error for it.
-    ///
-    /// Logged here because [`dependency_graph`](Self::dependency_graph) skips a
-    /// failed target with no more than an `info!` line.
+    /// Builds the error for a `module` that could not be analysed.
     fn analysis_failed(module: &ModuleInfo, message: String) -> AnalysisError {
-        error!(
-            "Error while analyzing module '{}': {message}",
-            module.path()
-        );
         AnalysisError::ModuleAnalysisFailed {
             module_path: module.path().to_owned(),
             file: module.source().to_path_buf(),
@@ -1119,8 +1112,8 @@ impl Analyzer {
     ///
     /// # Errors
     ///
-    /// Returns an error if module discovery or analysis fails. Individual
-    /// target failures are logged and skipped (matching CLI behaviour).
+    /// Returns an error if module discovery fails, or the analysis of any target:
+    /// a graph without that target's edges would look like a clean crate.
     ///
     /// # Examples
     ///
@@ -1170,21 +1163,17 @@ impl Analyzer {
         for (target, src_path) in &targets {
             let root = target.to_string();
             info!("Analysing target root '{root}'");
-            match self.analyze_target(target, src_path, &analysis_options) {
-                Ok(result) => {
-                    let target_root = (*target.kind() != TargetKind::Lib).then_some(root.as_str());
-                    for (edge, apis) in graph::build_edges(
-                        &result,
-                        options.depth,
-                        &known_modules,
-                        lib_crate_name.as_deref(),
-                        target_root,
-                        options.show_apis,
-                    ) {
-                        all_edges.entry(edge).or_default().extend(apis);
-                    }
-                }
-                Err(e) => info!("Skipping target '{root}': {e}"),
+            let result = self.analyze_target(target, src_path, &analysis_options)?;
+            let target_root = (*target.kind() != TargetKind::Lib).then_some(root.as_str());
+            for (edge, apis) in graph::build_edges(
+                &result,
+                options.depth,
+                &known_modules,
+                lib_crate_name.as_deref(),
+                target_root,
+                options.show_apis,
+            ) {
+                all_edges.entry(edge).or_default().extend(apis);
             }
         }
 

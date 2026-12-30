@@ -1,4 +1,5 @@
 mod bin_names;
+mod cfg_variants;
 mod check_command;
 mod closed_streams;
 mod command;

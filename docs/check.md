@@ -23,7 +23,11 @@ passes.
 A violation is **data**, not a crash: `check` reports each broken rule on its
 own line and sets the exit code. Only operational problems (missing or malformed
 config, a rule that names a module that does not exist, an uncovered module under
-`strict-layers`) surface as errors.
+`strict-layers`, a target crawk cannot read or analyze) surface as errors.
+
+A graph that lacks a target would hide that target's violations, so `check`
+never judges a partial one: if any module of any target cannot be read, parsed or
+analyzed, it exits `2` and says which. `check --init` then writes nothing.
 
 ## Config File Location & `--init`
 
@@ -607,7 +611,7 @@ stays aligned while a single-kind report keeps a plain single space.
 |------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `0`  | Clean — all rules satisfied (including an empty `[check]` table).                                                                                                    |
 | `1`  | One or more violations found (printed to stdout).                                                                                                                    |
-| `2`  | Operational error — missing/invalid config, a rule naming an unknown module, a duplicate group name or allowlist entry, a one-module `allow-cycle`, or (under `strict-layers`) an uncovered module. |
+| `2`  | Operational error — missing/invalid config, a rule naming an unknown module, a duplicate group name or allowlist entry, a one-module `allow-cycle`, a target that cannot be read or analyzed, or (under `strict-layers`) an uncovered module. |
 
 ## CLI Flags
 

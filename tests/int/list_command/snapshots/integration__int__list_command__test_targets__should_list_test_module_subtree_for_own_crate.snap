@@ -12,6 +12,7 @@ exit_code: 0
 ----- stdout -----
 test@integration::int
 test@integration::int::bin_names
+test@integration::int::cfg_variants
 test@integration::int::check_command
 test@integration::int::check_command::basic
 test@integration::int::check_command::config
