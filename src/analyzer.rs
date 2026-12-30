@@ -812,15 +812,10 @@ impl Analyzer {
         let target_scope = Rc::new(self.target_scope(target.as_ref()));
 
         let file_root = self.build_file_root_map(&modules);
-        // Capture module names BEFORE consuming `modules`. The filter prevents
-        // refs parsed for an earlier `analyze_module` call (e.g. lib) from
-        // leaking into the result of a later call (e.g. a test target with
-        // overlapping or differently-rooted module paths).
-        let module_filter: HashSet<String> = modules.iter().map(|m| m.path().to_owned()).collect();
-        self.parse_all_modules(modules, &file_root, children_map, &target_scope)?;
+        let parsed = self.parse_all_modules(modules, &file_root, children_map, &target_scope)?;
         // In a binary or test, a glob's `crate::` is that target's root.
         let target_root = target.as_ref().map(ToString::to_string);
-        let dependencies = self.collect_references(options, &module_filter, target_root.as_deref());
+        let dependencies = self.collect_references(options, parsed, target_root.as_deref());
         // The root keeps its empty key: `module_path` names it.
         let dependencies = dependencies
             .into_iter()
@@ -889,14 +884,15 @@ impl Analyzer {
         }
     }
 
-    /// Parse each discovered module and accumulate its references into the parser.
+    /// Parse each discovered module into its path and every reference found in it.
     fn parse_all_modules(
         &mut self,
         modules: Vec<ModuleInfo>,
         file_root: &HashMap<PathBuf, String>,
         children_map: &HashMap<String, HashSet<String>>,
         target_scope: &Rc<TargetScope>,
-    ) -> Result<()> {
+    ) -> Result<Vec<(String, Vec<TypeReference>)>> {
+        let mut parsed = Vec::with_capacity(modules.len());
         for module in modules {
             let root_path = file_root.get(module.source()).ok_or_else(|| {
                 Self::analysis_failed(
@@ -931,22 +927,22 @@ impl Analyzer {
                 target: Rc::clone(target_scope),
             };
 
-            match self.parser.parse_file(
-                module.path(),
-                module.source(),
-                &inline_scope,
-                scope,
-                &mut self.parse_cache,
-            ) {
-                Err(e) => return Err(Self::analysis_failed(&module, e.to_string())),
-                Ok(type_list) => {
-                    for reference in type_list {
-                        debug!("Found reference: {}", reference.to_path_string());
-                    }
-                }
+            let references = self
+                .parser
+                .parse_file(
+                    module.path(),
+                    module.source(),
+                    &inline_scope,
+                    scope,
+                    &mut self.parse_cache,
+                )
+                .map_err(|e| Self::analysis_failed(&module, e.to_string()))?;
+            for reference in &references {
+                debug!("Found reference: {}", reference.to_path_string());
             }
+            parsed.push((module.path().to_owned(), references));
         }
-        Ok(())
+        Ok(parsed)
     }
 
     /// Logs that `module` could not be analysed and builds the error for it.
@@ -965,25 +961,26 @@ impl Analyzer {
         }
     }
 
-    /// Transform parsed references: expand groups and resolve globs per the given options.
+    /// Transform the crate-internal references among `parsed`: expand groups and
+    /// resolve globs per the given options.
     ///
-    /// `module_filter` scopes iteration to the modules belonging to the current
-    /// `analyze_module` call. Required because the underlying `CrateAnalyzer`
-    /// accumulates parsed refs across all calls — without this filter, an
-    /// `analyze_module("helpers")` call for a test target would re-process refs
-    /// parsed for the lib target in an earlier call and emit phantom edges.
+    /// A module listed twice (`#[cfg]` variants of one `mod`) keeps the
+    /// references of its last entry.
     fn collect_references(
         &mut self,
         options: &AnalysisOptions,
-        module_filter: &HashSet<String>,
+        parsed: Vec<(String, Vec<TypeReference>)>,
         target_root: Option<&str>,
     ) -> HashMap<String, HashSet<TypeReference>> {
         let mut dependencies = HashMap::new();
-        for (module, module_references) in self.parser.all_crate_references(Some(module_filter)) {
+        for (module, module_references) in parsed {
             debug!("Processing module: {}", module);
 
             let mut refs = HashSet::new();
             for reference in module_references {
+                if !self.parser.is_crate_reference(&reference) {
+                    continue;
+                }
                 debug!("Found crate reference: {}", reference.to_path_string());
 
                 // Pass 1: expand groups if requested
@@ -992,13 +989,13 @@ impl Analyzer {
                         "Expanding groups for reference: {}",
                         reference.to_path_string()
                     );
-                    let expanded = expand_groups(reference);
+                    let expanded = expand_groups(&reference);
                     for exp in &expanded {
                         debug!("Expanded reference: {}", exp.to_path_string());
                     }
                     expanded
                 } else {
-                    vec![reference.clone()]
+                    vec![reference]
                 };
 
                 // Pass 2: resolve globs if requested
@@ -1007,7 +1004,7 @@ impl Analyzer {
                         debug!("Resolving glob: {}", r.to_path_string());
                         let resolved = resolve_glob(
                             &r,
-                            module,
+                            &module,
                             target_root,
                             &self.crate_info,
                             &mut self.parse_cache,
@@ -1026,7 +1023,7 @@ impl Analyzer {
                 "Processing module: {module} complete, found {} references",
                 refs.len()
             );
-            dependencies.insert(module.clone(), refs);
+            dependencies.insert(module, refs);
         }
         dependencies
     }
@@ -1169,8 +1166,7 @@ impl Analyzer {
             .map(|m| m.target().name().to_owned());
 
         // Each target is analysed from its cargo entry point, never from a root
-        // guessed out of module paths. Edges are built before the next target
-        // runs: a same-named module of a later target replaces the parsed refs.
+        // guessed out of module paths.
         let mut all_edges: BTreeMap<graph::Edge, BTreeSet<String>> = BTreeMap::new();
         for (target, src_path) in &targets {
             let root = target.to_string();
@@ -1624,5 +1620,99 @@ mod tests {
             "Error analyzing module 'cli' (file 'src/lib.rs'): \
              no file root recorded for the source file"
         );
+    }
+
+    // --- same-named modules of different targets ---
+
+    /// A crate whose library and binary `tool` both have a module `shared`: the
+    /// library's uses `crate::a::A`, the binary's `crate::b::B`.
+    fn crate_with_namesakes() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        for (path, content) in [
+            (
+                "Cargo.toml",
+                "[package]\nname = \"namesakes\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\
+                 [[bin]]\nname = \"tool\"\npath = \"src/tool/main.rs\"\n[workspace]\n",
+            ),
+            ("src/lib.rs", "pub mod a;\npub mod shared;\n"),
+            ("src/a.rs", "pub struct A;\n"),
+            ("src/shared.rs", "use crate::a::A;\n"),
+            ("src/tool/main.rs", "mod b;\nmod shared;\nfn main() {}\n"),
+            ("src/tool/b.rs", "pub struct B;\n"),
+            ("src/tool/shared.rs", "use crate::b::B;\n"),
+        ] {
+            let file = dir.path().join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, content).unwrap();
+        }
+        dir
+    }
+
+    fn paths_of(
+        dependencies: &HashMap<String, HashSet<TypeReference>>,
+        module: &str,
+    ) -> Vec<String> {
+        let mut paths: Vec<String> = dependencies[module]
+            .iter()
+            .map(TypeReference::to_path_string)
+            .collect();
+        paths.sort();
+        paths
+    }
+
+    #[test]
+    fn targets_parsed_before_either_is_collected_keep_their_own_references() {
+        let dir = crate_with_namesakes();
+        let mut analyzer = Analyzer::new(dir.path()).unwrap();
+        let mut parsed = Vec::new();
+        for (target, src_path) in analyzer.crate_info.all_targets(false) {
+            let modules = analyzer.target_modules(&target, &src_path, false).unwrap();
+            let file_root = analyzer.build_file_root_map(&modules);
+            let children_map = Analyzer::build_children_map(&modules);
+            let scope = Rc::new(analyzer.target_scope(Some(&target)));
+            let references = analyzer
+                .parse_all_modules(modules, &file_root, &children_map, &scope)
+                .unwrap();
+            parsed.push((target.to_string(), references));
+        }
+
+        let options = AnalysisOptions::default();
+        let shared: Vec<(String, Vec<String>)> = parsed
+            .into_iter()
+            .map(|(target, references)| {
+                let dependencies = analyzer.collect_references(&options, references, None);
+                (target, paths_of(&dependencies, "shared"))
+            })
+            .collect();
+
+        assert_eq!(
+            shared,
+            [
+                ("lib".to_owned(), vec!["crate::a::A".to_owned()]),
+                ("bin@tool".to_owned(), vec!["crate::b::B".to_owned()]),
+            ]
+        );
+    }
+
+    #[test]
+    fn one_analyzer_keeps_namesakes_of_two_targets_apart() {
+        let dir = crate_with_namesakes();
+        let mut analyzer = Analyzer::new(dir.path()).unwrap();
+        let options = AnalysisOptions::default();
+
+        for (module, expected) in [
+            ("lib::shared", "crate::a::A"),
+            ("bin@tool::shared", "crate::b::B"),
+            ("lib::shared", "crate::a::A"),
+        ] {
+            let result = analyzer.analyze_module(module, &options).unwrap();
+            let found: Vec<String> = result
+                .dependencies()
+                .values()
+                .flatten()
+                .map(TypeReference::to_path_string)
+                .collect();
+            assert_eq!(found, [expected], "{module}");
+        }
     }
 }

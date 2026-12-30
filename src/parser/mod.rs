@@ -5,7 +5,6 @@
 
 mod visitor;
 
-use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -90,17 +89,14 @@ impl From<ParseSourceError> for AnalyzerError {
 pub(crate) type Result<T> = std::result::Result<T, AnalyzerError>;
 
 /// Analyzer for collecting type references from a Rust crate.
+///
+/// Keeps no parsed references: a module path names a module only within its
+/// target, so what [`parse_file`](Self::parse_file) finds belongs to the caller.
 #[derive(Debug, Clone)]
 pub(crate) struct CrateAnalyzer {
     /// Crate name of the package's library, which paths from other targets
     /// lead with; `None` for a package without a library.
     crate_name: Option<String>,
-
-    /// Collected references per module path.
-    files: HashMap<String, Vec<TypeReference>>,
-
-    /// Order in which files were parsed (for deterministic iteration).
-    file_order: Vec<String>,
 }
 
 impl CrateAnalyzer {
@@ -111,8 +107,6 @@ impl CrateAnalyzer {
     pub(crate) fn new(crate_name: Option<&str>) -> Self {
         Self {
             crate_name: crate_name.map(str::to_owned),
-            files: HashMap::new(),
-            file_order: Vec::new(),
         }
     }
 
@@ -125,20 +119,19 @@ impl CrateAnalyzer {
     ///
     /// `scope` holds the module names that can lead a path in `module`.
     ///
-    /// On success returns a borrow of the references stored for `module`, so the
-    /// caller can inspect them without copying the collection.
+    /// Returns every reference found, external ones included;
+    /// [`is_crate_reference`](Self::is_crate_reference) tells them apart.
     pub(crate) fn parse_file(
-        &mut self,
-        module: impl Into<String>,
+        &self,
+        module: &str,
         path: &Path,
         inline_scope: &[String],
         scope: ModuleScope,
         cache: &mut ParseCache,
-    ) -> Result<&[TypeReference]> {
+    ) -> Result<Vec<TypeReference>> {
         let syntax: Rc<File> = cache.get_or_read(path)?;
 
-        let module = module.into();
-        let mut visitor = ModuleVisitor::new(module.clone(), scope, self.crate_name.clone());
+        let mut visitor = ModuleVisitor::new(module, scope, self.crate_name.clone());
 
         if inline_scope.is_empty() {
             visitor.visit_file(&syntax);
@@ -163,46 +156,20 @@ impl CrateAnalyzer {
             }
         );
 
-        if !self.files.contains_key(&module) {
-            self.file_order.push(module.clone());
-        }
-
-        Ok(self.files.entry(module).insert_entry(result).into_mut())
+        Ok(result)
     }
 
-    /// Returns all collected crate internal references by module, in parse order.
+    /// Whether `reference` stays inside the package.
     ///
     /// The visitor has already rewritten every path into the target to `crate::`,
     /// so an internal reference is one with a qualifier or one led by the library's
     /// crate name.
-    ///
-    /// When `module_filter` is `Some`, only modules in that set are yielded. This
-    /// scopes a single `analyze_module` call to its target's modules and prevents
-    /// refs parsed for an earlier target (e.g. lib) from leaking into the result
-    /// of a later, narrower analysis (e.g. a test target). When `None`, every
-    /// module ever parsed by this analyzer is yielded.
-    pub(crate) fn all_crate_references<'a>(
-        &'a self,
-        module_filter: Option<&'a HashSet<String>>,
-    ) -> impl Iterator<Item = (&'a String, Vec<&'a TypeReference>)> {
-        self.file_order
-            .iter()
-            .filter(move |module| module_filter.is_none_or(|f| f.contains(module.as_str())))
-            .filter_map(move |module| {
-                self.files.get(module).map(|refs| {
-                    let crate_refs: Vec<&TypeReference> = refs
-                        .iter()
-                        .filter(|r| {
-                            r.is_relative()
-                                || self
-                                    .crate_name
-                                    .as_deref()
-                                    .is_some_and(|name| r.is_from_crate(name))
-                        })
-                        .collect();
-                    (module, crate_refs)
-                })
-            })
+    pub(crate) fn is_crate_reference(&self, reference: &TypeReference) -> bool {
+        reference.is_relative()
+            || self
+                .crate_name
+                .as_deref()
+                .is_some_and(|name| reference.is_from_crate(name))
     }
 }
 
@@ -211,20 +178,13 @@ impl CrateAnalyzer {
     pub(crate) fn crate_name(&self) -> Option<&str> {
         self.crate_name.as_deref()
     }
-
-    pub(crate) fn total_references(&self) -> usize {
-        self.files.values().map(Vec::len).sum()
-    }
-
-    pub(crate) fn file_count(&self) -> usize {
-        self.files.len()
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::reference::PathPrefix;
+    use std::collections::HashSet;
     use std::io::Write;
     use std::path::Path;
     use tempfile::NamedTempFile;
@@ -371,8 +331,6 @@ mod tests {
     fn test_crate_analyzer() {
         let analyzer = CrateAnalyzer::new(Some("test_crate"));
         assert_eq!(analyzer.crate_name(), Some("test_crate"));
-        assert_eq!(analyzer.file_count(), 0);
-        assert_eq!(analyzer.total_references(), 0);
     }
 
     #[test]
@@ -569,7 +527,7 @@ mod tests {
 
     #[test]
     fn parse_file_returns_file_read_error_for_nonexistent_file() {
-        let mut analyzer = CrateAnalyzer::new(Some("test"));
+        let analyzer = CrateAnalyzer::new(Some("test"));
         let mut cache = ParseCache::new();
         let err = analyzer
             .parse_file(
@@ -587,7 +545,7 @@ mod tests {
     fn parse_file_returns_parse_error_for_invalid_syntax() {
         let mut f = NamedTempFile::new().unwrap();
         writeln!(f, "this is not valid rust !!!").unwrap();
-        let mut analyzer = CrateAnalyzer::new(Some("test"));
+        let analyzer = CrateAnalyzer::new(Some("test"));
         let mut cache = ParseCache::new();
         let err = analyzer
             .parse_file("mod", f.path(), &[], ModuleScope::default(), &mut cache)
@@ -600,7 +558,7 @@ mod tests {
         let mut f = NamedTempFile::new().unwrap();
         writeln!(f, "mod real {{ pub struct Real; }}").unwrap();
         f.flush().unwrap();
-        let mut analyzer = CrateAnalyzer::new(Some("test"));
+        let analyzer = CrateAnalyzer::new(Some("test"));
         let mut cache = ParseCache::new();
         let err = analyzer
             .parse_file(
@@ -622,7 +580,7 @@ mod tests {
         let mut f = NamedTempFile::new().unwrap();
         writeln!(f, "use crate::a::B;\nuse crate::c::D;").unwrap();
         f.flush().unwrap();
-        let mut analyzer = CrateAnalyzer::new(Some("test"));
+        let analyzer = CrateAnalyzer::new(Some("test"));
         let mut cache = ParseCache::new();
         let refs = analyzer
             .parse_file("mod", f.path(), &[], ModuleScope::default(), &mut cache)
@@ -646,7 +604,7 @@ mod tests {
         )
         .unwrap();
         f.flush().unwrap();
-        let mut analyzer = CrateAnalyzer::new(Some("test"));
+        let analyzer = CrateAnalyzer::new(Some("test"));
         let mut cache = ParseCache::new();
         let refs = analyzer
             .parse_file("", f.path(), &[], ModuleScope::default(), &mut cache)
@@ -656,47 +614,30 @@ mod tests {
         assert_eq!(paths, ["crate::top::Top"]);
     }
 
+    // The same module path names a different module in each target.
     #[test]
-    fn parse_file_return_matches_stored_references() {
-        let mut f = NamedTempFile::new().unwrap();
-        writeln!(f, "use crate::a::B;\nuse crate::c::D;").unwrap();
-        f.flush().unwrap();
-        let mut analyzer = CrateAnalyzer::new(Some("test"));
-        let mut cache = ParseCache::new();
-        let returned: Vec<String> = analyzer
-            .parse_file("mod", f.path(), &[], ModuleScope::default(), &mut cache)
-            .unwrap()
-            .iter()
-            .map(TypeReference::to_path_string)
-            .collect();
-
-        // The returned slice borrows the stored collection, so both views agree.
-        assert_eq!(analyzer.file_count(), 1);
-        assert_eq!(analyzer.total_references(), returned.len());
-        let stored: Vec<String> = analyzer.files["mod"]
-            .iter()
-            .map(TypeReference::to_path_string)
-            .collect();
-        assert_eq!(stored, returned);
-    }
-
-    #[test]
-    fn parse_file_reparse_replaces_stored_entry_without_duplicating_order() {
-        let mut f = NamedTempFile::new().unwrap();
-        writeln!(f, "use crate::a::B;").unwrap();
-        f.flush().unwrap();
-        let mut analyzer = CrateAnalyzer::new(Some("test"));
+    fn parse_file_keeps_nothing_between_modules_of_one_name() {
+        let mut lib = NamedTempFile::new().unwrap();
+        writeln!(lib, "use crate::a::B;").unwrap();
+        lib.flush().unwrap();
+        let mut bin = NamedTempFile::new().unwrap();
+        writeln!(bin, "use crate::c::D;").unwrap();
+        bin.flush().unwrap();
+        let analyzer = CrateAnalyzer::new(Some("test"));
         let mut cache = ParseCache::new();
 
-        for _ in 0..2 {
+        let mut parse = |file: &NamedTempFile| -> Vec<String> {
             analyzer
-                .parse_file("mod", f.path(), &[], ModuleScope::default(), &mut cache)
-                .unwrap();
-        }
+                .parse_file("m", file.path(), &[], ModuleScope::default(), &mut cache)
+                .unwrap()
+                .iter()
+                .map(TypeReference::to_path_string)
+                .collect()
+        };
 
-        assert_eq!(analyzer.file_count(), 1);
-        assert_eq!(analyzer.total_references(), 1);
-        assert_eq!(analyzer.file_order, ["mod"]);
+        assert_eq!(parse(&lib), ["crate::a::B"]);
+        assert_eq!(parse(&bin), ["crate::c::D"]);
+        assert_eq!(parse(&lib), ["crate::a::B"]);
     }
 
     // The library's crate name leads a `use` item and a qualified call alike.
@@ -711,15 +652,15 @@ mod tests {
         let mut f = NamedTempFile::new().unwrap();
         writeln!(f, "use tool::greet;\nfn main() {{ tool::greet(); }}").unwrap();
         f.flush().unwrap();
-        let mut analyzer = CrateAnalyzer::new(crate_name);
+        let analyzer = CrateAnalyzer::new(crate_name);
         let mut cache = ParseCache::new();
-        analyzer
+        let refs = analyzer
             .parse_file("main", f.path(), &[], ModuleScope::default(), &mut cache)
             .unwrap();
 
-        let paths: Vec<String> = analyzer
-            .all_crate_references(None)
-            .flat_map(|(_, refs)| refs)
+        let paths: Vec<String> = refs
+            .iter()
+            .filter(|r| analyzer.is_crate_reference(r))
             .map(TypeReference::to_path_string)
             .collect();
         assert_eq!(paths, expected);
@@ -736,10 +677,10 @@ mod tests {
         )
         .unwrap();
         f.flush().unwrap();
-        let mut analyzer = CrateAnalyzer::new(Some("tool"));
+        let analyzer = CrateAnalyzer::new(Some("tool"));
         let mut cache = ParseCache::new();
         let children = HashSet::from(["kid".to_owned()]);
-        analyzer
+        let refs = analyzer
             .parse_file(
                 "user",
                 f.path(),
@@ -752,9 +693,9 @@ mod tests {
             )
             .unwrap();
 
-        let paths: Vec<String> = analyzer
-            .all_crate_references(None)
-            .flat_map(|(_, refs)| refs)
+        let paths: Vec<String> = refs
+            .iter()
+            .filter(|r| analyzer.is_crate_reference(r))
             .map(TypeReference::to_path_string)
             .collect();
         assert_eq!(paths, ["crate::a::X", "crate::user::kid::K", "tool::greet"]);
@@ -765,7 +706,7 @@ mod tests {
         use crate::cache::MAX_FILE_BYTES;
         let f = NamedTempFile::new().unwrap();
         f.as_file().set_len(MAX_FILE_BYTES + 1).unwrap();
-        let mut analyzer = CrateAnalyzer::new(Some("test"));
+        let analyzer = CrateAnalyzer::new(Some("test"));
         let mut cache = ParseCache::new();
         let err = analyzer
             .parse_file("mod", f.path(), &[], ModuleScope::default(), &mut cache)
