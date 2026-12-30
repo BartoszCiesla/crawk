@@ -402,26 +402,14 @@ impl Display for GroupItem {
             Self::Glob => write!(f, "*"),
             Self::Nested { prefix, items } => {
                 write!(f, "{}", prefix.join("::"))?;
-                // Skip ::{} for empty items or single simple item
-                if items.is_empty() {
-                    Ok(())
-                } else if items.len() == 1 {
-                    if let Some(Self::Simple(name)) = items.first() {
-                        write!(f, "::{name}")
-                    } else {
-                        write!(
-                            f,
-                            "::{{{}}}",
-                            items
-                                .iter()
-                                .map(ToString::to_string)
-                                .collect::<Vec<_>>()
-                                .join(", ")
-                        )
+                match items.as_slice() {
+                    [] => Ok(()),
+                    // A single plain name needs no braces
+                    [Self::Simple(name)] => write!(f, "::{name}"),
+                    _ => {
+                        let items: Vec<_> = items.iter().map(ToString::to_string).collect();
+                        write!(f, "::{{{}}}", items.join(", "))
                     }
-                } else {
-                    let items_str: Vec<_> = items.iter().map(ToString::to_string).collect();
-                    write!(f, "::{{{}}}", items_str.join(", "))
                 }
             }
         }
@@ -443,6 +431,7 @@ impl From<&str> for GroupItem {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use test_case::test_case;
 
     #[test]
     fn test_simple_path() {
@@ -538,6 +527,20 @@ mod tests {
             items: vec!["HashMap".into(), "HashSet".into()],
         }]);
         assert_eq!(r.to_path_string(), "std::{collections::{HashMap, HashSet}}");
+    }
+
+    #[test_case(vec![], "a::b"; "no items")]
+    #[test_case(vec!["X".into()], "a::b::X"; "one plain name")]
+    #[test_case(vec![GroupItem::Aliased { name: "X".into(), alias: "Y".into() }], "a::b::{X as Y}"; "one alias")]
+    #[test_case(vec![GroupItem::Glob], "a::b::{*}"; "one glob")]
+    #[test_case(vec![GroupItem::SelfItem { alias: None }], "a::b::{self}"; "one self")]
+    #[test_case(vec!["X".into(), GroupItem::Glob], "a::b::{X, *}"; "several items")]
+    fn nested_item_display(items: Vec<GroupItem>, expected: &str) {
+        let item = GroupItem::Nested {
+            prefix: vec!["a".into(), "b".into()],
+            items,
+        };
+        assert_eq!(item.to_string(), expected);
     }
 
     #[test]

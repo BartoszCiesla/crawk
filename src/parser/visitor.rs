@@ -917,16 +917,13 @@ impl ModuleVisitor {
                         prefix,
                         items: vec![GroupItem::Simple(n.ident.to_string())],
                     },
-                    UseTree::Rename(r) => {
-                        prefix.push(r.ident.to_string());
-                        GroupItem::Nested {
-                            prefix: prefix[..prefix.len() - 1].to_vec(),
-                            items: vec![GroupItem::Aliased {
-                                name: r.ident.to_string(),
-                                alias: r.rename.to_string(),
-                            }],
-                        }
-                    }
+                    UseTree::Rename(r) => GroupItem::Nested {
+                        prefix,
+                        items: vec![GroupItem::Aliased {
+                            name: r.ident.to_string(),
+                            alias: r.rename.to_string(),
+                        }],
+                    },
                     UseTree::Glob(_) => GroupItem::Nested {
                         prefix,
                         items: vec![GroupItem::Glob],

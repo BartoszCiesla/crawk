@@ -12,7 +12,7 @@ use std::collections::BTreeSet;
 /// Format an API annotation suffix for a single edge.
 ///
 /// Returns ` [Symbol1, Symbol2]` when APIs are present, empty string otherwise.
-pub(super) fn format_api_suffix(apis: &BTreeSet<String>) -> String {
+fn format_api_suffix(apis: &BTreeSet<String>) -> String {
     if apis.is_empty() {
         return String::new();
     }

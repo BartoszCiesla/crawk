@@ -465,7 +465,8 @@ impl CrateInfo {
     ///
     /// # Errors
     ///
-    /// Returns [`CrateInfoError::WorkspaceRoot`] if the metadata has no root package.
+    /// Returns [`CrateInfoError::WorkspaceRoot`] if the metadata has no root package,
+    /// [`CrateInfoError::PackageNotFound`] if its package list does not hold that package.
     fn from_metadata(metadata: Metadata) -> Result<Self> {
         let root_package = metadata
             .root_package()
@@ -479,7 +480,7 @@ impl CrateInfo {
             .packages
             .iter()
             .position(|p| p.id == root_package.id)
-            .ok_or(CrateInfoError::WorkspaceRoot)?;
+            .ok_or(CrateInfoError::PackageNotFound)?;
 
         Ok(Self {
             metadata,
