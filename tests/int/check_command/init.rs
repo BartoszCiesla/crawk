@@ -167,3 +167,45 @@ fn init_then_check_is_clean() {
         .expect("run crawk check");
     assert!(check_status.success());
 }
+
+// Run from a subdirectory, `--init` still writes beside the package's
+// `Cargo.toml`, where a later `crawk check` looks for it.
+#[test]
+fn init_from_a_subdirectory_writes_to_the_package_root() {
+    let dir = temp_bare_crate();
+    let src = dir.path().join("src");
+
+    let output = crawk()
+        .current_dir(&src)
+        .args(["check", "--init"])
+        .output()
+        .expect("run crawk check --init");
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stderr}");
+    assert!(dir.path().join("crawk.toml").exists(), "{stderr}");
+    assert!(!src.join("crawk.toml").exists(), "{stderr}");
+}
+
+// The package's config blocks `--init` from a subdirectory too: no second
+// `crawk.toml` appears there, and the real one stays as it was.
+#[test]
+fn init_from_a_subdirectory_refuses_when_package_config_exists() {
+    let dir = temp_bare_crate();
+    let src = dir.path().join("src");
+    let config = dir.path().join("crawk.toml");
+    std::fs::write(&config, "[check]\n").expect("write crawk.toml");
+
+    let output = crawk()
+        .current_dir(&src)
+        .args(["check", "--init"])
+        .output()
+        .expect("run crawk check --init");
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert!(stderr.contains("config already exists"), "{stderr}");
+    assert!(!src.join("crawk.toml").exists(), "{stderr}");
+    let untouched = std::fs::read_to_string(&config).expect("read crawk.toml");
+    assert_eq!(untouched, "[check]\n");
+}

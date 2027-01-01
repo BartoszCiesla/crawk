@@ -1204,22 +1204,23 @@ impl Analyzer {
     /// Check the crate's module dependencies against architectural rules.
     ///
     /// Builds the dependency graph, loads the rule set from `crawk.toml` /
-    /// `.crawk.toml` (or [`CheckOptions::config`]), and evaluates the rules.
+    /// `.crawk.toml` next to the package's `Cargo.toml` (or from
+    /// [`CheckOptions::config`]), and evaluates the rules.
     /// A [`CheckReport`] with violations is a normal result, **not** an error —
     /// callers map a non-empty report to a non-zero exit code.
     ///
     /// # Arguments
     ///
-    /// * `crate_root` — crate root directory, used to discover the config file.
     /// * `opts` — config path and graph options.
     ///
     /// # Errors
     ///
     /// Returns an error if the graph cannot be built, the config file is missing
     /// or malformed, or a rule references an unknown module.
-    pub fn check(&mut self, crate_root: &Path, opts: &CheckOptions) -> Result<CheckReport> {
+    pub fn check(&mut self, opts: &CheckOptions) -> Result<CheckReport> {
         let graph = self.dependency_graph(&opts.graph_opts())?;
-        let path = rules::resolve_config_path(crate_root, opts.config.as_deref())?;
+        let path =
+            rules::resolve_config_path(self.crate_info.root_package_dir(), opts.config.as_deref())?;
         let rule_set = RuleSet::load(&path, graph.modules())
             .map_err(|e| self.hint_rule_module(e, opts.include_tests))?;
         Ok(rules::evaluate(&rule_set, &graph))
@@ -1231,12 +1232,11 @@ impl Analyzer {
     /// `layers` group skeleton for the user to order, plus a cycle baseline:
     /// `deny-cycles` on, with every existing loop frozen as an
     /// `[[check.allow-cycle]]` entry. Writes to [`CheckOptions::config`] when set
-    /// (`--config`), otherwise `crawk.toml` in `crate_root`. Refuses to overwrite
-    /// an existing config.
+    /// (`--config`), otherwise `crawk.toml` next to the package's `Cargo.toml`.
+    /// Refuses to overwrite an existing config.
     ///
     /// # Arguments
     ///
-    /// * `crate_root` — crate root directory; the default write location.
     /// * `opts` — graph options plus the optional explicit config path
     ///   (`--config`), which takes precedence over the default location.
     ///
@@ -1244,16 +1244,12 @@ impl Analyzer {
     ///
     /// Returns an error if the graph cannot be built, a config already exists,
     /// or the file cannot be written.
-    pub fn init_check_config(
-        &mut self,
-        crate_root: &Path,
-        opts: &CheckOptions,
-    ) -> Result<InitOutcome> {
+    pub fn init_check_config(&mut self, opts: &CheckOptions) -> Result<InitOutcome> {
         let graph = self.dependency_graph(&opts.graph_opts())?;
         // The package name, hyphens and all: it only labels the layer group.
         let package_name = self.crate_info.root_package_name();
         rules::scaffold_config(
-            crate_root,
+            self.crate_info.root_package_dir(),
             opts.config.as_deref(),
             package_name,
             graph.modules(),

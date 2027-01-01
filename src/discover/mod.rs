@@ -487,6 +487,9 @@ pub(crate) struct CrateInfo {
     /// The name of the root package, as `Cargo.toml` spells it.
     root_package_name: String,
 
+    /// The directory holding the root package's `Cargo.toml`.
+    root_package_dir: PathBuf,
+
     /// The name Rust paths use for the root package's library; see
     /// [`lib_crate_name`](Self::lib_crate_name).
     lib_crate_name: String,
@@ -532,6 +535,12 @@ impl CrateInfo {
             .root_package()
             .ok_or(CrateInfoError::WorkspaceRoot)?;
         let root_package_name = root_package.name.to_string();
+        let manifest = &root_package.manifest_path;
+        let root_package_dir = manifest
+            .parent()
+            .unwrap_or(manifest)
+            .as_std_path()
+            .to_path_buf();
         let lib_crate_name = Self::lib_crate_name_of(root_package);
 
         // By id, not by name: `metadata.packages` lists the whole dependency
@@ -545,6 +554,7 @@ impl CrateInfo {
         Ok(Self {
             metadata,
             root_package_name,
+            root_package_dir,
             lib_crate_name,
             root_package_index,
             resolve_cache: RefCell::default(),
@@ -621,6 +631,15 @@ impl CrateInfo {
     #[must_use]
     pub(crate) fn root_package_name(&self) -> &str {
         &self.root_package_name
+    }
+
+    /// Returns the directory holding the root package's `Cargo.toml`.
+    ///
+    /// Not always the path given to [`new`](Self::new): cargo finds the package
+    /// from any directory inside it.
+    #[must_use]
+    pub(crate) fn root_package_dir(&self) -> &Path {
+        &self.root_package_dir
     }
 
     /// Returns the name Rust paths use for the root package's library.
@@ -1024,6 +1043,26 @@ mod tests {
             "{error:?}"
         );
         assert_eq!(error.to_string(), expected);
+    }
+
+    /// The package's own directory, whichever directory inside it the analysis
+    /// starts from — and for a workspace member not the workspace root.
+    #[test_case("member"; "from the package root")]
+    #[test_case("member/src"; "from a subdirectory")]
+    fn root_package_dir_is_where_the_manifest_lies(start: &str) {
+        let dir = tempfile::tempdir().unwrap();
+        // Cargo reports the manifest under the resolved path (macOS: /private/var).
+        let workspace = dir.path().canonicalize().unwrap();
+        fs::write(
+            workspace.join("Cargo.toml"),
+            "[workspace]\nmembers = [\"member\"]\nresolver = \"3\"\n",
+        )
+        .unwrap();
+        write_scratch_package(&workspace.join("member"), "member", "0.1.0", "");
+
+        let info = CrateInfo::new(&workspace.join(start)).unwrap();
+
+        assert_eq!(info.root_package_dir(), workspace.join("member"));
     }
 
     /// A scratch package named `name` whose library declares one module, `foo`.

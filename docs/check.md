@@ -39,7 +39,8 @@ analyzed, it exits `2` and says which. `check --init` then writes nothing.
 - **Discovered** — without `--config`, the crate root is searched for
   `crawk.toml` first, then `.crawk.toml`. The plain name wins when both exist
   (with a warning). If neither is found, `check` fails with exit `2`; the error
-  points you at the fix:
+  points you at the fix. The crate root is the directory of the package's
+  `Cargo.toml`, also when crawk runs from a subdirectory or `--path` names one:
 
   ```
   no crawk.toml or .crawk.toml found in <crate root>; run `crawk check --init` to generate a starter config

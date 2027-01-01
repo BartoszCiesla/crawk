@@ -110,7 +110,7 @@ fn handle_check_command(crate_root: &Path, args: &CheckArgs) -> anyhow::Result<i
     };
 
     if args.init {
-        let outcome = analyzer.init_check_config(crate_root, &opts)?;
+        let outcome = analyzer.init_check_config(&opts)?;
         // A custom `-c` path is not auto-discovered, so the re-run hint must
         // carry it; the default crawk.toml is found by a plain `crawk check`.
         let rerun = args.config.as_ref().map_or_else(
@@ -136,7 +136,7 @@ fn handle_check_command(crate_root: &Path, args: &CheckArgs) -> anyhow::Result<i
         return Ok(0);
     }
 
-    let report = analyzer.check(crate_root, &opts)?;
+    let report = analyzer.check(&opts)?;
 
     if report.is_clean() {
         stderr_line!("All architectural rules satisfied.");

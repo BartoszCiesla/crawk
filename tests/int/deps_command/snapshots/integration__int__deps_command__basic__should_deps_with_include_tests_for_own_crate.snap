@@ -143,6 +143,7 @@ test@integration::int::cfg_variants -> test@integration::common
 test@integration::int::cfg_variants -> test@integration::int::bin_names
 test@integration::int::check_command::basic -> test@integration::common
 test@integration::int::check_command::config -> test@integration::common
+test@integration::int::check_command::config -> test@integration::int::check_command
 test@integration::int::check_command::cycles -> test@integration::common
 test@integration::int::check_command::deny -> test@integration::common
 test@integration::int::check_command::error_cases -> test@integration::common
