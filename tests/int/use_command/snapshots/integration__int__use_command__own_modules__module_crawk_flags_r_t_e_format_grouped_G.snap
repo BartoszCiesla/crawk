@@ -63,6 +63,7 @@ analyzer
  - crate::discover::TargetKind::Test
  - crate::error::AnalysisError
  - crate::error::AnalysisError::AmbiguousModule
+ - crate::error::AnalysisError::InvalidCrateRoot
  - crate::error::AnalysisError::ModuleAnalysisFailed
  - crate::error::AnalysisError::ModuleNotFound
  - crate::error::AnalysisError::TargetFileStem
@@ -117,7 +118,11 @@ analyzer::tests
  - crate::discover::CrateInfoError
  - crate::discover::CrateInfoError::FileRead
  - crate::discover::CrateInfoError::FileTooLarge
+ - crate::discover::CrateInfoError::MetadataExecution
  - crate::discover::CrateInfoError::ParseError
+ - crate::discover::CrateInfoError::WorkspaceRoot
+ - crate::discover::MetadataError
+ - crate::discover::MetadataError::ExitFailure
  - crate::discover::ModuleVisibility::Public
  - crate::reference::PathSuffix
  - crate::reference::PathSuffix::Alias

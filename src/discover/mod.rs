@@ -257,8 +257,7 @@ pub enum MetadataError {
         stderr: String,
     },
 
-    /// `cargo metadata` could not be started (no `cargo` on `PATH`, a crate
-    /// path that is not a directory, ...).
+    /// `cargo metadata` could not be started (no `cargo` on `PATH`, ...).
     #[error("failed to start `cargo metadata`: {source}")]
     Spawn {
         /// The underlying IO error.

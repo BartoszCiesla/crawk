@@ -51,6 +51,7 @@ crate::discover::{CrateInfo, CrateInfoError, ModuleInfo, TargetInfo, TargetKind}
 crate::discover::{CrateInfoError, MetadataError, ModuleInfo, ModuleVisibility, TargetInfo, TargetKind}
 crate::error::AnalysisError
 crate::error::AnalysisError::AmbiguousModule
+crate::error::AnalysisError::InvalidCrateRoot
 crate::error::AnalysisError::ModuleAnalysisFailed
 crate::error::AnalysisError::ModuleNotFound
 crate::error::AnalysisError::RuleConfigError

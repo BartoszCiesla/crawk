@@ -89,6 +89,7 @@ analyzer::tests
  - crate::analyzer::expand_groups
  - crate::cache::MAX_FILE_BYTES
  - crate::discover::CrateInfoError
+ - crate::discover::MetadataError
  - crate::discover::ModuleVisibility
  - crate::reference::PathSuffix
 cache

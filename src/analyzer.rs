@@ -57,6 +57,22 @@ pub(crate) fn expand_groups(reference: &TypeReference) -> Vec<TypeReference> {
     }
 }
 
+/// Fails with [`AnalysisError::InvalidCrateRoot`] unless `path` is a directory.
+///
+/// `cargo metadata` runs in the crate root, so on any other path it fails to start
+/// with the error a missing `cargo` gives, and the path is not named.
+fn ensure_directory(path: &Path) -> Result<()> {
+    let reason = match std::fs::metadata(path) {
+        Ok(metadata) if metadata.is_dir() => return Ok(()),
+        Ok(_) => String::from("not a directory"),
+        Err(error) => error.to_string(),
+    };
+    Err(AnalysisError::InvalidCrateRoot {
+        path: path.to_path_buf(),
+        reason,
+    })
+}
+
 /// Analyzer for Rust module dependencies.
 ///
 /// The main entry point for analyzing module dependencies in a Rust crate.
@@ -128,8 +144,9 @@ impl Analyzer {
     ///
     /// # Errors
     ///
-    /// Returns [`AnalysisError::InvalidCrateRoot`] if the path does not exist or is not a valid Rust project.
-    /// Returns [`AnalysisError::CrateInfoError`] if there are issues retrieving crate metadata.
+    /// Returns [`AnalysisError::InvalidCrateRoot`] if the path does not exist or is not a directory.
+    /// Returns [`AnalysisError::CrateInfoError`] if there is no usable package in it: no
+    /// `Cargo.toml`, a broken manifest, or a workspace without a root package.
     /// Returns `Ok(Analyzer)` if the crate root is valid and the analyzer is successfully initialized.
     ///
     /// # Examples
@@ -141,7 +158,9 @@ impl Analyzer {
     /// let analyzer = Analyzer::new(Path::new("/home/user/my-project"));
     /// ```
     pub fn new(crate_root: impl AsRef<Path>) -> Result<Self> {
-        let crate_info = CrateInfo::new(crate_root.as_ref())?;
+        let crate_root = crate_root.as_ref();
+        ensure_directory(crate_root)?;
+        let crate_info = CrateInfo::new(crate_root)?;
         // Without a library the fallback crate name reaches nothing in the
         // package, so paths led by it stay external.
         let parser = CrateAnalyzer::new(
@@ -1345,7 +1364,7 @@ impl Analyzer {
 mod tests {
     use super::*;
     use crate::cache::MAX_FILE_BYTES;
-    use crate::discover::CrateInfoError;
+    use crate::discover::{CrateInfoError, MetadataError};
     use crate::reference::PathSuffix;
     use test_case::test_case;
 
@@ -1623,6 +1642,68 @@ mod tests {
             "Error analyzing module 'cli' (file 'src/lib.rs'): \
              no file root recorded for the source file"
         );
+    }
+
+    // --- unusable crate roots ---
+
+    /// A path that is no directory is named as such; left to `cargo metadata` it
+    /// reads like a missing `cargo`. What cargo itself reports stays a `CrateInfoError`.
+    #[test_case(
+        "missing",
+        |e, root| matches!(e, AnalysisError::InvalidCrateRoot { path, .. } if path == root);
+        "nonexistent path"
+    )]
+    #[test_case(
+        "file",
+        |e, root| matches!(
+            e,
+            AnalysisError::InvalidCrateRoot { path, reason } if path == root && reason == "not a directory"
+        );
+        "path to a file"
+    )]
+    #[test_case(
+        "broken",
+        |e, _| matches!(
+            e,
+            AnalysisError::CrateInfoError(CrateInfoError::MetadataExecution(
+                MetadataError::ExitFailure { .. }
+            ))
+        );
+        "broken manifest"
+    )]
+    #[test_case(
+        "workspace",
+        |e, _| matches!(e, AnalysisError::CrateInfoError(CrateInfoError::WorkspaceRoot));
+        "workspace without a root package"
+    )]
+    fn unusable_crate_root_is_reported_by_its_cause(
+        path: &str,
+        is_expected: fn(&AnalysisError, &Path) -> bool,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir(root.join("broken")).unwrap();
+        std::fs::create_dir_all(root.join("workspace/member/src")).unwrap();
+        for (file, content) in [
+            ("file", ""),
+            ("broken/Cargo.toml", "not a manifest"),
+            (
+                "workspace/Cargo.toml",
+                "[workspace]\nresolver = \"3\"\nmembers = [\"member\"]\n",
+            ),
+            (
+                "workspace/member/Cargo.toml",
+                "[package]\nname = \"member\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+            ),
+            ("workspace/member/src/lib.rs", ""),
+        ] {
+            std::fs::write(root.join(file), content).unwrap();
+        }
+
+        let crate_root = root.join(path);
+        let error = Analyzer::new(&crate_root).unwrap_err();
+
+        assert!(is_expected(&error, &crate_root), "{error:?}");
     }
 
     // --- unusable source files ---

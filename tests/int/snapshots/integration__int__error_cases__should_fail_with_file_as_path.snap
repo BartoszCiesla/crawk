@@ -13,8 +13,4 @@ exit_code: 1
 ----- stdout -----
 
 ----- stderr -----
-Error: Failed to execute cargo metadata: failed to start `cargo metadata`: Not a directory (os error 20)
-
-Caused by:
-    0: failed to start `cargo metadata`: Not a directory (os error 20)
-    1: Not a directory (os error 20)
+Error: Invalid crate root: [MANIFEST_DIR]/Cargo.toml - not a directory

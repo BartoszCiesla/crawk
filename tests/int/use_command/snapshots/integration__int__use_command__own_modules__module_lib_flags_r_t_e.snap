@@ -42,12 +42,15 @@ crate::discover::CrateInfoError::EmptyModulePath
 crate::discover::CrateInfoError::FileRead
 crate::discover::CrateInfoError::FileTooLarge
 crate::discover::CrateInfoError::InvalidModuleSegment
+crate::discover::CrateInfoError::MetadataExecution
 crate::discover::CrateInfoError::ModuleNotFound
 crate::discover::CrateInfoError::NoCrateRoot
 crate::discover::CrateInfoError::PackageNotFound
 crate::discover::CrateInfoError::ParseError
 crate::discover::CrateInfoError::PathTraversal
+crate::discover::CrateInfoError::WorkspaceRoot
 crate::discover::MetadataError
+crate::discover::MetadataError::ExitFailure
 crate::discover::ModuleInfo
 crate::discover::ModuleInfo::new
 crate::discover::ModuleInfo::path
@@ -71,6 +74,7 @@ crate::discover::module_tree::*
 crate::error::*
 crate::error::AnalysisError
 crate::error::AnalysisError::AmbiguousModule
+crate::error::AnalysisError::InvalidCrateRoot
 crate::error::AnalysisError::ModuleAnalysisFailed
 crate::error::AnalysisError::ModuleNotFound
 crate::error::AnalysisError::RuleConfigError

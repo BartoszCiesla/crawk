@@ -35,7 +35,7 @@ pub enum AnalysisError {
         candidates: Vec<String>,
     },
 
-    /// The crate root directory does not exist or is not a valid Rust project.
+    /// The crate root does not exist, cannot be accessed or is not a directory.
     #[error("Invalid crate root: {path} - {reason}")]
     InvalidCrateRoot {
         /// The path that was provided.
