@@ -93,7 +93,7 @@ pub(crate) type Result<T> = std::result::Result<T, AnalyzerError>;
 ///
 /// Keeps no parsed references: a module path names a module only within its
 /// target, so what [`parse_file`](Self::parse_file) finds belongs to the caller.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub(crate) struct CrateAnalyzer {
     /// Crate name of the package's library, which paths from other targets
     /// lead with; `None` for a package without a library.

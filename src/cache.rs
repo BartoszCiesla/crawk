@@ -54,7 +54,7 @@ pub(crate) enum ParseSourceError {
 }
 
 /// Cache mapping source file paths to their parsed `syn::File` representations.
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub(crate) struct ParseCache(HashMap<PathBuf, Rc<syn::File>>);
 
 impl ParseCache {

@@ -65,9 +65,9 @@ pub(crate) fn expand_groups(reference: &TypeReference) -> Vec<TypeReference> {
 ///
 /// # Thread Safety
 ///
-/// `Analyzer` is **not** `Sync`: [`analyze_module`](Self::analyze_module) requires `&mut self`
-/// due to an internal parse cache. To analyze modules in parallel, create a separate
-/// `Analyzer` instance per thread.
+/// `Analyzer` is neither `Send` nor `Sync`: its internal caches use `Rc` and
+/// `RefCell`. To analyze modules in parallel, create a separate `Analyzer` with
+/// [`new`](Self::new) inside each thread.
 ///
 /// # Examples
 ///
@@ -94,7 +94,6 @@ pub(crate) fn expand_groups(reference: &TypeReference) -> Vec<TypeReference> {
 /// let result = analyzer.analyze_module("foo::bar", &options)?;
 /// # Ok::<(), crawk::AnalysisError>(())
 /// ```
-#[derive(Clone)]
 pub struct Analyzer {
     /// Crate analyzer
     crate_info: CrateInfo,
@@ -1784,5 +1783,18 @@ mod tests {
                 .collect();
             assert_eq!(found, [expected], "{module}");
         }
+    }
+
+    /// Cloning an analyzer would copy the whole cargo metadata. With `Clone` back on
+    /// the type both impls below apply and this test stops compiling (E0283).
+    #[test]
+    fn analyzer_is_not_clone() {
+        trait AmbiguousIfClone<Marker> {
+            fn check() {}
+        }
+        impl<T> AmbiguousIfClone<()> for T {}
+        impl<T: Clone> AmbiguousIfClone<u8> for T {}
+
+        <Analyzer as AmbiguousIfClone<_>>::check();
     }
 }

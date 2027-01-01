@@ -463,7 +463,7 @@ fn is_library_target(target: &cargo_metadata::Target) -> bool {
 /// One command resolves the same module path several times (discovery, the inline
 /// scope of each discovered module, every glob naming it), and every containment
 /// check re-canonicalizes the same crate root directory.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Default)]
 struct ResolveCache {
     /// Module path and whether test code counts → the module's variants.
     /// Successful resolutions only: `CrateInfoError` is not `Clone`, and replaying
@@ -479,7 +479,7 @@ struct ResolveCache {
 /// This struct holds the metadata for a Rust crate and provides methods to
 /// resolve module paths (like `analysis::collect`) to their corresponding
 /// file paths on disk.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub(crate) struct CrateInfo {
     /// The cargo metadata for the crate.
     metadata: Metadata,
